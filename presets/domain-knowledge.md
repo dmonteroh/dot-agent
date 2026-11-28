@@ -24,7 +24,7 @@
 - Structure from chaos: convert casual input (notes, conversations, screenshots, quick thoughts) into the node's standard format before storing it.
 - Surface connections: when new material relates to existing knowledge, note the connection where the knowledge lives.
 - Every output names what it draws on and states what is missing.
-- Knowledge levels: project-specific facts stay in the project node. Cross-project patterns go to the root node (see manifest `children`).
+- Knowledge levels: facts stay in the node of the project they describe. Report a pattern that holds across projects to the operator, and write it to no other node.
 - Numbers, defaults, and thresholds carry stated provenance: measured data, a named source, or an explicit chosen-default note. Fix an unjustified one when found. Never defend it because it ships.
 
 - Verify external citations against primary sources. Update references when documents move.

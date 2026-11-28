@@ -9,7 +9,7 @@
 #                             committed with the project for every developer
 #   ignore-all                .claude/settings.local.json and .codex/hooks.json,
 #                             both listed in .git/info/exclude, which git never shares
-#   a root node at $HOME      ~/.claude/settings.json and ~/.codex/hooks.json
+#   a node at $HOME           ~/.claude/settings.json and ~/.codex/hooks.json
 #
 # Each file is merged, never replaced: other keys and other hooks stay as they
 # are, a second run changes nothing, and a file that is not valid JSON is left

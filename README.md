@@ -75,27 +75,7 @@ Each preset is self-contained — bootstrap copies exactly one into `rules/contr
 
 ## Get started
 
-Two prompts, one per node type. Either works standalone: a project node is self-contained. Add the root when you want memory that follows you across projects. Running either prompt means trusting the checked-out revision of this repo, whose scripts every later session runs — see [the trust contract](operating-model.md#the-trust-contract) in the operating model.
-
-### Your root node: `~/.agent/` documents you
-
-Copy this into any capable agent:
-
-```
-Read the .agent/ operating model at https://github.com/dmonteroh/dot-agent. Then set up my root node at ~/.agent/. Its subject is me, not a codebase. Do the steps in order. Finish each one before starting the next.
-
-1. Interview me first, before you clone anything or write any file. Ask one question at a time. Prioritize questions whose answers change what you'll write. Cover my role, my active projects, how I work and communicate, and preferences that should hold across every project. Ask for the tracking mode too: ignore-all, track-shared, or track-all (see Tracking modes in the operating model). Also ask whether I want a generated index (`--indexes generated`) instead of the default manual mode (`--indexes manual`) — generated mode adds a rebuildable index cache over rules/ and docs/, at the cost of running `bash .agent/scripts/index.sh ensure` before each session's other reads. Don't invent facts about me.
-2. Clone the source repo. Choose the preset that matches my work: software-development, academic-research, or domain-knowledge, and no other name. Then run `bash scripts/node.sh init --preset <name> --mode <mode> [--indexes manual|generated] ~` from the clone. It creates ~/.agent/, stamps its manifest, and copies the scripts and their starter confs. Read what it prints before going on. If it refuses because ~/.agent/ already exists, stop and tell me. An existing node takes the update prompt, not this one. Expect its note about skipping the gitignore at ~. Don't write one by hand.
-3. Adapt the preset that node.sh copied into rules/contract.md. Keep its Kernel intact.
-4. Move contract.md's `## Quality bar` section into rules/quality-bar.md. After the move, that section is gone from contract.md and the rubric loads on demand.
-5. Write purpose.md from what I told you in step 1: what this node is for and what it holds. Leave the dot-agent frontmatter block at the top of the file untouched.
-6. List any existing project nodes in the manifest's children.
-7. Wire my tools at the root from the canonical entry-point template. Use templates/entry-point.md in the clone if the manifest says `indexes: manual`, or templates/entry-point-generated.md if it says `indexes: generated`. For Claude Code, the entry point is ~/.claude/CLAUDE.md. Fill every <…> placeholder. Delete the template's own header comment. Write every path absolute, since sessions run from project directories. That means ~/.agent/..., and `bash ~/.agent/scripts/status.sh ~` for the status step. Keep every entry point you write byte-identical to the others of the same kind.
-8. Disable Claude Code's native memory: "autoMemoryEnabled": false in ~/.claude/settings.json. node.sh already set it there unless the file set the key before; check its value.
-9. Last, run `bash ~/.agent/scripts/status.sh ~`. Clear every REPAIR: line it prints. If clearing one needs a fact I haven't given you, ask me instead of inventing it.
-
-Ask me anything you can't infer.
-```
+Run the bootstrap prompt inside each project you want a node for. Running it means trusting the checked-out revision of this repo, whose scripts every later session runs — see [the trust contract](operating-model.md#the-trust-contract) in the operating model.
 
 ### A project node: `.agent/` documents a codebase
 
@@ -112,8 +92,7 @@ Read the .agent/ operating model at https://github.com/dmonteroh/dot-agent. Then
 6. Write purpose.md from what step 1 established. Cover what this project is, who it's for, its key constraints, and where to change what. Leave the dot-agent frontmatter block at the top of the file untouched.
 7. Wire my tools from the canonical entry-point template into CLAUDE.md and AGENTS.md. Use templates/entry-point.md in the clone if the manifest says `indexes: manual`, or templates/entry-point-generated.md if it says `indexes: generated`. Add .github/copilot-instructions.md if I use Copilot Chat or code review. Fill every <…> placeholder: the project line and the doc routing. Delete the template's own header comment. Keep every entry point of the same kind byte-identical.
 8. Disable Claude Code's native memory: "autoMemoryEnabled": false in .claude/settings.json, or .claude/settings.local.json for ignore-all. node.sh already set it in the file where it wired the session-start hook, unless that file set the key before; check its value.
-9. If I have a root ~/.agent/, add this node to its manifest's children.
-10. Last, run `bash .agent/scripts/status.sh` from this project's root. Clear every REPAIR: line it prints. If clearing one needs a fact I haven't given you, ask me instead of inventing it.
+9. Last, run `bash .agent/scripts/status.sh` from this project's root. Clear every REPAIR: line it prints. If clearing one needs a fact I haven't given you, ask me instead of inventing it.
 
 Ask me anything you can't infer. Don't guess.
 ```
@@ -124,7 +103,7 @@ The tracking mode in step 2 is the gitignore practice: it decides what enters gi
 
 ### Updating an existing node
 
-When the operating model evolves, run this inside the node's project (or at the root):
+When the operating model evolves, run this inside the node's project:
 
 ```
 Read the .agent/ operating model at https://github.com/dmonteroh/dot-agent. Then update this project's existing .agent/ node to match it.
@@ -139,7 +118,7 @@ Read the .agent/ operating model at https://github.com/dmonteroh/dot-agent. Then
 3. Refresh the entry points against the canonical template. Use templates/entry-point.md in the clone if the manifest says `indexes: manual`, or templates/entry-point-generated.md if it says `indexes: generated`. Carry this node's own filled-in values into the refreshed copy: the project line and the doc routing. Never leave the template's <…> placeholders. Keep every entry point of the same kind byte-identical.
 4. Run `bash scripts/node.sh finalize <this node's path>` from the clone. It checks the node and, if reconciliation is complete, stamps its version and clears the pending migration. If it refuses with outstanding REPAIR: findings, reconcile those and run it again — do not skip ahead with a migration still pending.
 5. Repeat steps 1–4 for each child node listed in the manifest's children, one node at a time.
-6. Run the node's status check: `bash .agent/scripts/status.sh` from its project root, or `bash ~/.agent/scripts/status.sh ~` for a root node. Clear the REPAIR: lines it prints.
+6. Run the node's status check: `bash .agent/scripts/status.sh` from its project root. Clear the REPAIR: lines it prints.
 7. Report what changed, what you preserved, anything you flagged for me, whether the node finalized (or why it's still pending), and any REPAIR: line still standing.
 ```
 
@@ -161,26 +140,17 @@ The status check uses `status.conf`, and the log writer uses `log.conf`. `LOG_IN
 
 If you use **Claude Code**, optional [skills](tools/skills/) package the rare in-session procedures (grooming, retro) for on-demand loading. They are installed beside the node into `.agents/skills/`, which most agent tools read directly. Claude Code reads them through a `.claude/skills` symlink. [`tools/claude-code/`](tools/claude-code/) ships the settings the bootstrap copies (`autoMemoryEnabled: false`, `.agent/**` permissions). [`tools/hooks/`](tools/hooks/) holds the session-start hook installer `node.sh` runs. The trust contract is the compliance story, and the reference deployments run without any of it.
 
-## The knowledge tree
+## Nodes live in projects
 
-`.agent/` directories can nest. Each node is both a hub for what's below it and a spoke to what's above it: a tree where context flows down and knowledge accumulates up.
+Each `.agent/` documents one project, and a session reads only the node of the project it works in. A project that needs it can nest package nodes inside the same repository, listed in its manifest's `children`:
 
 ```
-~/.agent/                              # Root — documents the person
-├── memory.md, memory/, rules/, docs/
-
-~/projects/app/.agent/                 # Branch — documents this project
-├── purpose.md, memory.md, memory/, docs/
-
-~/projects/platform/.agent/            # Branch — documents the platform
-└── packages/auth/.agent/              # Leaf — documents this package
+~/projects/app/.agent/                 # documents this project
+~/projects/platform/.agent/            # documents the platform
+└── packages/auth/.agent/              # documents one package
 ```
 
-The root documents the operator: preferences, working patterns, cross-project decisions. Branches document codebases. Leaves document specific areas. Agents observe how you work at every level and record patterns in the appropriate node.
-
-Wire a tool to the root (Claude Code via `~/.claude/CLAUDE.md`) and it works across projects. It knows how they relate and how you think. Wire a tool only to a leaf (Cursor via `.cursorrules`) and it focuses deeply without distraction. Root agents coordinate. Leaf agents specialize.
-
-The tree grows as needed. Start with one node. Add a root when you work on a second project. The topology is yours: solo dev with many repos, monorepo with package nodes, or a single project with no root at all.
+There is no personal node above the projects. A node at `~/.agent/` still installs and runs, but nothing here recommends one. Every session would read it before the project's own node, which adds load cost. Its rules would also meet project rules that are more specific and may contradict them, and the agent would have to pick between the two. Preferences that hold across every project belong in each tool's own user-level settings, which stay yours and which dot-agent does not manage.
 
 See [operating-model.md](operating-model.md) for the full pattern, observation, setup, and team considerations.
 

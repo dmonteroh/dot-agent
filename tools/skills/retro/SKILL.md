@@ -87,7 +87,7 @@ A comment-hygiene lesson first routes to `comments.sh`. If the gate already catc
 
 Write a `learned.md` rule for it only when no pattern can express what went wrong. This is the fix ladder above, applied to comments. A rule that was already written and breached anyway needs a check, not a restatement.
 
-A behavioral lesson has a second scope question: which node. A lesson that stops making sense in another project belongs to this project, as a learned rule or a `## Gotchas` entry. A lesson that would help just as much in an unrelated project belongs in the root node's learned rules. If it holds for every project of this preset, it is a candidate for the preset itself. A project session or a worker reports a root-level or preset-level lesson and never writes the root node unprompted.
+A behavioral lesson has a second scope question: does it belong to this project. A lesson that stops making sense in another project belongs here, as a learned rule or a `## Gotchas` entry. If it holds for every project of this preset, it is a candidate for the preset itself. A lesson about the operator that would hold in any project goes in the report for the operator. A session or a worker reports a preset-level or operator-level lesson and writes it to no node.
 
 Word the rule at the level it applies. "Be thorough" is too generic to change anything. "The fee rose to 250 on Jan 1" is too specific to fire again. The one-sentence test above catches both.
 

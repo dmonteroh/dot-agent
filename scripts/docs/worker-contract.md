@@ -10,7 +10,7 @@ A worker is any session another session dispatched: a subagent in the same check
 bash .agent/scripts/status.sh --load --tail 0
 ```
 
-A root node at the home directory takes `bash ~/.agent/scripts/status.sh --load --tail 0 ~`. `--tail 0` leaves the session-log tail out. The tail is the main session's recent history, and the task packet carries what a worker needs of it. The same call without `--tail 0` prints it, and it is the call for a node whose `status.sh` has no `--tail`. The call writes nothing under the node or anywhere else, in both index modes, so it runs in a read-only copy, a sandbox, or a checkout that is not the node's own (`scripts/docs/status.md`). It exits 0 for every node it can read, whatever it finds, and 1 only for a root that holds no `.agent/`.
+A node at the home directory takes `bash ~/.agent/scripts/status.sh --load --tail 0 ~`. `--tail 0` leaves the session-log tail out. The tail is the main session's recent history, and the task packet carries what a worker needs of it. The same call without `--tail 0` prints it, and it is the call for a node whose `status.sh` has no `--tail`. The call writes nothing under the node or anywhere else, in both index modes, so it runs in a read-only copy, a sandbox, or a checkout that is not the node's own (`scripts/docs/status.md`). It exits 0 for every node it can read, whatever it finds, and 1 only for a root that holds no `.agent/`.
 
 A worker whose session-start hook already printed a `dot-agent session-start hook` block has the output and makes no call.
 
@@ -79,7 +79,7 @@ These are not promised: the wording after a prefix, the order of finding lines a
 node.sh describe [root]
 ```
 
-Prints one `KEY=value` line per fact, parsed as data and never sourced. First `ROOT`, then the manifest's `VERSION`, `PRESET`, `MODE`, `INDEXES` (`manual` when the manifest has no line), `HOOKS`, and `MIGRATION_TARGET` while a migration is pending. Then `WORKER_CONTRACT`, `BOOTSTRAP` (the call above, written for a root node where the root is the home directory), `WORKER_MAY_RUN`, and `ORCHESTRATOR_ONLY`. The two lists are comma-separated and name only commands whose script the node holds, so a helper missing from an older node is missing from the list too. `node.sh` runs from the source repository, but everything it prints is read from the node.
+Prints one `KEY=value` line per fact, parsed as data and never sourced. First `ROOT`, then the manifest's `VERSION`, `PRESET`, `MODE`, `INDEXES` (`manual` when the manifest has no line), `HOOKS`, and `MIGRATION_TARGET` while a migration is pending. Then `WORKER_CONTRACT`, `BOOTSTRAP` (the call above, written for a node at the home directory), `WORKER_MAY_RUN`, and `ORCHESTRATOR_ONLY`. The two lists are comma-separated and name only commands whose script the node holds, so a helper missing from an older node is missing from the list too. `node.sh` runs from the source repository, but everything it prints is read from the node.
 
 ## Worker checkouts and versions
 

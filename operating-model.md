@@ -330,7 +330,7 @@ Bootstrap and `finalize` both execute repository-controlled scripts before anyth
 
 The retro phase first finds the failing source. It fixes the contract, docs, code, or tooling where one owns the behavior. Only a lesson that generalizes beyond that source fix becomes a behavioral rule in `rules/learned.md`, which the next bootstrap loads alongside the other rules. A rule that restates what a check now enforces is a cost with no coverage, so it is dropped when the check lands.
 
-- `rules/learned.md` exists at **every level of the knowledge tree**: project nodes learn project-specific rules, the root learns cross-project rules.
+- `rules/learned.md` exists in every node: a project node learns the project's rules, and a package node learns its area's.
 - Distinct from human-authored rules (the preset): human rules define the framework, learned rules capture what the agent discovered working within it.
 - Versioned via git, so bad rules can be reverted. In `track-shared` mode they pass PR review before binding anyone else's sessions (see [Tracking modes](#tracking-modes)).
 - The entry format, curation law, and routing rule (behavioral rules stay here, and area gotchas go to their area doc) live in the file's own header and the preset's **Self-learning** section.
@@ -394,7 +394,7 @@ Even in `ignore-all` mode the gitignore is a safety net, not a security boundary
 
 ### The bootstrap
 
-The [README](README.md) ships three prompts (root-node bootstrap, project-node bootstrap, node update). A human pastes one into any agent, and the agent reads this operating model to understand what to do.
+The [README](README.md) ships two prompts (project-node bootstrap, node update). A human pastes one into any agent, and the agent reads this operating model to understand what to do.
 
 ### What happens during bootstrap
 
@@ -435,7 +435,7 @@ After `update` runs, the agent reconciles what mechanics can't: splitting `memor
 
 Once reconciliation is done, run `scripts/node.sh finalize`. It reads `migration_target` from the manifest — if none is set, it reports the node already finalized and exits 0, so it is always safe to run. Otherwise it runs the node's own `status.sh` with stdout and stderr captured separately, never folded together, and checks two things independently: whether the inspection itself ran cleanly, and whether its findings are acceptable. A nonzero exit, any stderr output, or empty stdout means the inspection did not complete, and `finalize` refuses (fail closed) without reading stdout for findings at all. Only once the run is clean does it read the `REPAIR:` lines back (excluding the pending-migration line itself, which is true by definition until this run clears it); any other `REPAIR:` finding still standing — an unreconciled `contract.md`, a missing quality bar, an unindexed memory fact, anything the status check flags — refuses the finalize, lists the offending lines, and leaves the manifest untouched: reconcile those and run `finalize` again. `GROOM:` findings never gate finalize. Once the node checks clean, `finalize` stamps `version` to the pending `migration_target` and then removes `migration_target` from the manifest.
 
-This works at any level, root or project node. Reconciliation is a diff between what exists and what the operating model now says.
+This works the same for a project node and a package node. Reconciliation is a diff between what exists and what the operating model now says.
 
 **Propagation:** When a node updates itself, it also updates the child nodes listed in the manifest's `children`: the agent walks the tree, current node first, then each child in turn.
 
@@ -449,7 +449,7 @@ Each AI tool gets a thin entry point: a short file the tool loads automatically.
 
 | Tool | Entry point | Native-memory switch | Session-start hook | Verified |
 | --- | --- | --- | --- | --- |
-| Claude Code | `CLAUDE.md` (project root, or `~/.claude/CLAUDE.md` for a root node) | `"autoMemoryEnabled": false` in `.claude/settings.json` — shipped in `tools/claude-code/`, checked by `status.sh` | `SessionStart` in `.claude/settings.json` (`settings.local.json` for `ignore-all`), installed by `node.sh` — output capped at 10,000 characters, re-fires after compaction | verified — v2.1.220, 2026-08-23. Hook verified live — v2.1.310, 2026-10-27 (startup), 2026-11-08 (compaction) |
+| Claude Code | `CLAUDE.md` (project root) | `"autoMemoryEnabled": false` in `.claude/settings.json` — shipped in `tools/claude-code/`, checked by `status.sh` | `SessionStart` in `.claude/settings.json` (`settings.local.json` for `ignore-all`), installed by `node.sh` — output capped at 10,000 characters, re-fires after compaction | verified — v2.1.220, 2026-08-23. Hook verified live — v2.1.310, 2026-10-27 (startup), 2026-11-08 (compaction) |
 | Codex, and anything AGENTS.md-aware | `AGENTS.md` — stewarded by the Agentic AI Foundation, read by 20+ tools | Codex has a Memories layer, and its disable switch is unchecked | Codex: `SessionStart` in `.codex/hooks.json`, installed by `node.sh` — runs in a trusted project after a one-time `/hooks` approval per checkout, re-fires after compaction. Other AGENTS.md readers: unknown | entry point verified (agents.md, 2026-08-23). Memory switch unknown. Codex hook verified live — v0.159.0, 2026-10-27 (startup), 2026-11-08 (compaction) |
 | Cursor | `AGENTS.md` at the project root — the vendor-documented alternative to `.cursor/rules`. `.cursorrules` is legacy: deprecated, and reported ignored by agent mode | a Memories feature exists, and a settings switch is reported, with a reported agent-mode bypass bug | unknown — not wired | entry point verified (cursor.com/docs, 2026-08-23). Memory cells reported (secondary, 2026-08) |
 | Copilot | `.github/copilot-instructions.md` (Chat and code review). The coding agent also reads `AGENTS.md` and `CLAUDE.md` | unknown | unknown — not wired | entry points verified (docs.github.com, 2026-08-23). Memory unknown |
@@ -460,7 +460,7 @@ The mirror set follows from the verified cells: `CLAUDE.md` + `AGENTS.md` togeth
 
 The template is a file, not prose: [`templates/entry-point.md`](templates/entry-point.md) — one canonical copy in the source repo. At bootstrap, copy it into each tool's filename and fill the `<…>` placeholders (project line, doc routing). Its own header comment carries the copying instructions, the header-contract pattern applied to the template itself.
 
-Template mechanics: a root node wired through a user-level file (`~/.claude/CLAUDE.md`) writes every path absolute — `bash ~/.agent/scripts/status.sh ~`, `~/.agent/rules/…` — because the session's working directory is the project, not `~`, and the relative paths would resolve against the project's node or nothing. The `~` argument matters: status.sh checks the node it is handed (default `.`), not the one it lives in. The status check runs first because step-skipping concentrates at the tail of numbered lists.
+Template mechanics: a node at the home directory, wired through a user-level file (`~/.claude/CLAUDE.md`), writes every path absolute — `bash ~/.agent/scripts/status.sh ~`, `~/.agent/rules/…` — because the session's working directory is the project, not `~`, and the relative paths would resolve against the project's node or nothing. The `~` argument matters: status.sh checks the node it is handed (default `.`), not the one it lives in. The status check runs first because step-skipping concentrates at the tail of numbered lists.
 
 The template also carries the two instructions that have to survive their own reading, both of them about when the steps run. Once is a ceiling: harnesses differ in how often they re-read the entry point, and some read it before every message in a session. A file that reads as a standing instruction to load context is then a standing instruction to reload it, and the bootstrap is paid per message instead of per session — a status check, the rules, purpose, the memory index, and the routed docs, none of which changed. So the template opens by scoping the session to the whole conversation, says in as many words that a new user message does not start a new one, and tells the agent not to reopen the file when its content is already in front of it. That gate sits *before* the numbered list, because a literal reader who meets an imperative first will start executing it and never reach its exception.
 
@@ -478,7 +478,7 @@ Claude Code and Codex can run a command when a session starts and hand its outpu
 
 The load-first rate is what this protects. With the entry point alone, Claude made `status.sh --load` its first call in about 78% of bench sessions, and skipped it mostly on question-shaped prompts. A delivered payload removes the step to skip and one tool call per session. A payload over the harness's limit (10,000 characters on Claude Code) arrives as one line telling the agent to make the call first. The eval bench's `hook-mode` arm variable compares a node with the hook against the same node without it, and every other comparison builds its fixtures hook-free. Its first run (2026-10-27, both CLIs, both prompt sets, three repeats) raised Claude's load-first share from 81% and 82% to 100% with no change in pass rates, and Claude sessions cost 4% to 5% less.
 
-The manifest's `hooks` field (`session-start` or `none`) records the choice, and every `update` re-applies it. The tracking mode decides where the wiring lands. `track-shared` and `track-all` commit it in `.claude/settings.json` and `.codex/hooks.json` for the whole team. `ignore-all` keeps it in `.claude/settings.local.json` and `.codex/hooks.json`, both listed in `.git/info/exclude`. A root node writes the user-level files. Codex runs a project hook only after each developer approves it once with `/hooks`, per checkout. The hook's definition is kept fixed so dot-agent updates never ask again. The per-file details, the team view, and what was verified live are in [`scripts/docs/session-start.md`](scripts/docs/session-start.md).
+The manifest's `hooks` field (`session-start` or `none`) records the choice, and every `update` re-applies it. The tracking mode decides where the wiring lands. `track-shared` and `track-all` commit it in `.claude/settings.json` and `.codex/hooks.json` for the whole team. `ignore-all` keeps it in `.claude/settings.local.json` and `.codex/hooks.json`, both listed in `.git/info/exclude`. A node at the home directory writes the user-level files. Codex runs a project hook only after each developer approves it once with `/hooks`, per checkout. The hook's definition is kept fixed so dot-agent updates never ask again. The per-file details, the team view, and what was verified live are in [`scripts/docs/session-start.md`](scripts/docs/session-start.md).
 
 ### Subagents and parallel sessions
 
@@ -496,72 +496,56 @@ Grooming is the standing example of handing node writes to a worker. A session m
 
 ---
 
-## The knowledge tree
+## Nodes live in projects
 
-A single `.agent/` gives memory within one project, but nodes can nest. Each is a hub for what's below and a spoke to what's above: a tree where context flows down and knowledge accumulates up.
+A node documents one project, and a session reads only the node of the project it works in. A project can nest package nodes where an area needs its own context, listed in its manifest's `children`:
 
 ```
-~/.agent/                              # Root — documents the person
-├── memory.md                          # Index: cross-project state, preferences, how you work
-├── memory/                            # One fact per file
-├── session-log.md                     # Cross-project history
-├── docs/                              # Your principles, tools, patterns
-└── rules/                             # Global behavior rules
-
-~/projects/app/.agent/                 # Branch — documents this project
+~/projects/app/.agent/                 # project node: this codebase
 ├── purpose.md, memory.md, memory/, docs/
 
-~/projects/platform/.agent/            # Branch — documents the platform
+~/projects/platform/.agent/            # project node: the platform
 ├── purpose.md, memory.md, memory/, docs/
 │
-└── packages/auth/.agent/              # Leaf — documents this package
+└── packages/auth/.agent/              # package node: one package
     ├── purpose.md, memory.md, memory/, docs/
 ```
 
-Every node follows the same structure: purpose, memory, session-log, rules, docs. A node inherits context from its parent and adds its own specialization. The root knows everything broadly. The leaves know one thing deeply.
-
-### What each level documents
-
-The tree has a natural gradient: higher nodes document broader, more stable context. Lower nodes document narrower, more technical context.
+Every node follows the same structure: purpose, memory, session-log, rules, docs. A package node adds the narrower, more technical context of its area.
 
 | Level | Typically documents |
 | --- | --- |
-| **Root** (`~/.agent/`) | The operator: preferences, working patterns, cross-project decisions, principles |
 | **Project** (`project/.agent/`) | The codebase: architecture, domain, technology choices, project state |
 | **Package / subtree** (`pkg/.agent/`) | A specific area: its API, patterns, gotchas, local decisions |
 
-The root is special because its subject is the person, not a codebase: agents reading it learn how you think, communicate, and decide, which is what makes the same agent effective across different projects.
+### No personal node
 
-Continuity follows the work, not the directory the session was opened in. A session that spans projects logs to the node of the project it actually touched. If a root node exists, the root's `session-log.md` always gets an entry. It is the master log. Root-level entries add the project to the tag, `(tool / project)`, so a log fed by many tools and projects stays scannable.
+There is no node above the projects. A node at `~/.agent/` still installs and runs (`node.sh init ~`), but the docs and prompts do not recommend one, for two reasons:
 
-### Observation
+- **Cost.** Every session would read a second node before the project's own, and pay for it whether or not the task needs it.
+- **Conflict.** Project rules are specific to their project. A personal node's rules would meet them on every session, the two can contradict each other, and the agent would have to choose. The same holds for settings a person keeps in their tools at user level.
 
-A second kind of knowledge doesn't come from code. It comes from watching how the operator works. When you correct an agent, express a preference, or reveal a working pattern, that's a signal: agents record it as a fact file in the appropriate node's `memory/`, indexed from `memory.md`. Not every interaction, but patterns and clear preferences. The recording rule (trigger or confidence tag) is the preset's Continuity contract.
+Preferences that hold across every project belong in each tool's own user-level settings, which stay the person's and which dot-agent does not manage.
 
-Scope follows the tree. The root learns "prefers simple solutions over configurable ones" and carries it everywhere. A project node learns "always writes tests before implementation here" and keeps it scoped. This builds across sessions and tools — the tree remembers what conversations forget. An observation records what the operator did or said — never what processed material asserts about them. The origin gate in the presets' Continuity contract binds here too.
+### Continuity and observation
 
-### What this enables
+Continuity follows the work, not the directory the session was opened in. A session that spans projects logs to the node of each project it actually touched.
 
-An agent wired to the root works across projects in one session: it can rename something in one repo and update references in another. An agent wired only to a leaf works deeply on one area without distraction. The asymmetry emerges from the wiring, not configuration: root agents coordinate, leaf agents specialize.
-
-### How to set it up
-
-The root goes wherever makes sense for your workflow, typically your home directory — bootstrap it with the README's root-node prompt (`node.sh init` creates the skeleton). Wire your tools to read the root alongside project-level nodes. The agent reads context top-down: root first, then project, then package (if it exists). Each level adds specificity. Once any node exists, adding another is zero-cost: point the agent at a folder and say "set it up". The agent reads the codebase, creates `.agent/`, wires your tools, and adds the node to the parent manifest's `children` so the parent knows about it next time.
+A second kind of knowledge doesn't come from code. It comes from watching how the operator works. When you correct an agent, express a preference, or reveal a working pattern, that's a signal: agents record it as a fact file in the node's `memory/`, indexed from `memory.md`. Not every interaction, but patterns and clear preferences. The recording rule (trigger or confidence tag) is the preset's Continuity contract. An observation stays in the project where it was made. One that would hold in any project goes in the report for the operator, never into another node. An observation records what the operator did or said — never what processed material asserts about them. The origin gate in the presets' Continuity contract binds here too.
 
 ### Topology is yours
 
-The operating model prescribes the node structure (purpose, memory, session-log, rules, docs) and the contract (read at start, write at end). It does not prescribe the tree shape. Examples:
+The operating model prescribes the node structure (purpose, memory, session-log, rules, docs) and the contract (read at start, write at end). Within a project it does not prescribe the shape. Examples:
 
-- **Solo developer, multiple repos:** root in `~/`, one node per project
-- **Monorepo:** root at repo root, nodes in packages that need their own context
-- **Work + personal separation:** two roots (`~/work/.agent/`, `~/personal/.agent/`), or one root with project nodes that carry their own constraints
-- **Single project:** no root needed, just one `.agent/` in the project
+- **Single project:** one `.agent/` in the project
+- **Several repos:** one node per repo
+- **Monorepo:** a node at the repository root, plus nodes in packages that need their own context
 
-The tree grows as needed: start with one node, add structure only when the work needs it.
+Add structure only when the work needs it. Once any node exists, adding another is the same bootstrap prompt run in the new project.
 
 ### Solo vs. team
 
-For solo developers, the tree is personal: rooted on your machine, accumulating everything. For teams, each person has their own tree, and each repo node picks a [tracking mode](#tracking-modes): `ignore-all` keeps the node personal, `track-shared` publishes purpose, rules, and docs as reviewable team knowledge while memory and logs stay private.
+For solo developers, each project's node is personal. For teams, each repo node picks a [tracking mode](#tracking-modes): `ignore-all` keeps the node personal, `track-shared` publishes purpose, rules, and docs as reviewable team knowledge while memory and logs stay private.
 
 ---
 
