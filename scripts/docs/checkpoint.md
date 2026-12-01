@@ -11,7 +11,7 @@ checkpoint.sh --tool NAME --area NAME --summary TEXT \
 
 `ROOT` defaults to the project root at `.`. Use `--help` or `--version` for the installed interface.
 
-A root that holds no `.agent` and is a linked worktree of a checkout with a node is refused in one line: the change lives in this worktree, and the node is the main checkout's. That checkout's checkpoint cannot see the change, so the line asks for a link to the node, `ln -s <main>/.agent <root>/.agent`. The link makes a shared node (`scripts/docs/runtime.md`), and the call then reviews the worktree and logs to the main checkout's node.
+A linked worktree whose `.agent` has no `session-log.md` of its own uses the main checkout's node (`da_node_home`, `scripts/docs/runtime.md`). That covers a worktree with no `.agent`, as under `ignore-all`, and one with only the node's tracked files, as under `track-shared`. The call reviews and verifies the worktree's change, and writes its entry, recovery record, and marks in the main checkout's node. A worktree that carries no scripts of its own runs the main checkout's, so `bash <main>/.agent/scripts/checkpoint.sh ... <worktree>` and a call from inside the worktree do the same. Nothing is copied into the worktree, and no `absorb.sh` step follows.
 
 `--session` passes a session id from a runtime adapter to `log.sh`, which stamps it on the entry. See [log.md](log.md). The id is not part of the checkpoint identity, so a rerun over recorded content with another id still writes no second entry.
 

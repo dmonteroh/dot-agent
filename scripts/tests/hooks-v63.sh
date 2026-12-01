@@ -132,8 +132,23 @@ for run in claude codex; do
   codex) first=$(cd "$scratch/ignore-wt" && sh -c "$i_codex" | head -n 1) ;;
   esac
   printf '%s' "$first" | grep -qF "for the node at $i_node/ " || fail "$run hook in a worktree with no node did not load the main node: $first"
-  printf '%s' "$first" | grep -qF 'This worktree holds no .agent/ and no entry point' || fail "$run hook in a worktree with no node did not say so: $first"
+  printf '%s' "$first" | grep -qF 'This worktree has no session log of its own' || fail "$run hook in a worktree with no node did not say so: $first"
 done
+# A worktree holding only the node's tracked files, as track-shared checks
+# out, and one that also carries the scripts, load the main node too.
+mkdir -p "$scratch/ignore-wt/.agent/rules"
+cp "$i/.agent/purpose.md" "$scratch/ignore-wt/.agent/purpose.md"
+for layout in tracked scripts; do
+  [ "$layout" = tracked ] || cp -R "$i/.agent/scripts" "$scratch/ignore-wt/.agent/scripts"
+  for run in claude codex; do
+    case "$run" in
+    claude) first=$(cd "$scratch" && CLAUDE_PROJECT_DIR="$scratch/ignore-wt" sh -c "$i_claude" | head -n 1) ;;
+    codex) first=$(cd "$scratch/ignore-wt" && sh -c "$i_codex" | head -n 1) ;;
+    esac
+    printf '%s' "$first" | grep -qF "for the node at $i_node/ " || fail "$run hook in a worktree with $layout node files did not load the main node: $first"
+  done
+done
+rm -rf "$scratch/ignore-wt/.agent"
 # Run from there, status.sh sizes its HOOK: line with the longer header the
 # hook prints there, not the main checkout's.
 printf 'HOOK_MAX_BYTES=500\n' >>"$i/.agent/scripts/status.conf"

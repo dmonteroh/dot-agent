@@ -73,6 +73,8 @@ done
 if [ -z "$tool" ] || [ -z "$area" ] || [ -z "$verify" ] || [ -z "$summary" ]; then
   refuse_usage '--tool, --area, --verify, and --summary are all required' 'Run this call again with all four'
 fi
+# A linked worktree's entry goes to the main checkout's log.
+root=$(da_record_root "$root") || exit 1
 
 case "$verify" in
 pass | fail | n/a) ;;

@@ -481,6 +481,12 @@ if ! git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ -z "$NO
   die "non-Git verification requires NON_GIT_INPUT_ROOTS in verify.conf"
 fi
 driver="$root/$CHECK_DRIVER"
+# A linked worktree that carries no driver of its own runs the main
+# checkout's, in this worktree.
+if [ ! -e "$driver" ] && [ ! -L "$driver" ]; then
+  home=$(da_node_home "$root") || exit 2
+  [ "$home" = "$root" ] || driver="$home/$CHECK_DRIVER"
+fi
 [ -f "$driver" ] && [ ! -L "$driver" ] || die "check driver is missing or unsafe: $CHECK_DRIVER"
 lock="$state/verify.lock"; lock_owned=0; out_tmp=; child=; watchdog=; watchdog_marker=; output_emitted=0
 da_lock "$lock" || exit 2

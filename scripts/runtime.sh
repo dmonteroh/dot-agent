@@ -25,6 +25,45 @@ da__git_common_dir() {
     && CDPATH='' cd -- "$da_gc" 2>/dev/null && pwd -P)
 }
 
+# da_node_home ROOT: the physical checkout whose .agent holds ROOT's session
+# log, memory, and state. That is ROOT, except in a linked worktree whose
+# .agent has no session log of its own: Git checks out only a node's tracked
+# files, or none, so the main checkout holds the rest, and the session's
+# record belongs there. A worktree with its own log is a worker's copy.
+da_node_home() {
+  [ "$#" -eq 1 ] || { echo "runtime.sh: da_node_home needs one argument" >&2; return 2; }
+  da_nh_root=$(da_root "$1") || return
+  if [ -L "$da_nh_root/.agent" ] || [ -f "$da_nh_root/.agent/session-log.md" ]; then
+    printf '%s\n' "$da_nh_root"
+    return 0
+  fi
+  da_nh_top=$(CDPATH='' cd -- "$da_nh_root" 2>/dev/null && da_t=$(git rev-parse --show-toplevel 2>/dev/null) \
+    && CDPATH='' cd -- "$da_t" 2>/dev/null && pwd -P) || da_nh_top=""
+  da_nh_common=$(da__git_common_dir "$da_nh_root") || da_nh_common=""
+  da_nh_main=${da_nh_common%/.git}
+  if [ "$da_nh_top" = "$da_nh_root" ] && [ "${da_nh_common##*/}" = .git ] && [ "$da_nh_main" != "$da_nh_root" ] \
+    && [ ! -L "$da_nh_main/.agent" ] && [ -f "$da_nh_main/.agent/purpose.md" ] && [ -f "$da_nh_main/.agent/session-log.md" ]; then
+    printf '%s\n' "$da_nh_main"
+    return 0
+  fi
+  printf '%s\n' "$da_nh_root"
+}
+
+# da_record_root ROOT: ROOT as given, or the main checkout when ROOT is a
+# linked worktree that uses its node. Scripts that only read or write node
+# records call this, so a refusal about any other ROOT keeps its spelling.
+da_record_root() {
+  [ "$#" -eq 1 ] || { echo "runtime.sh: da_record_root needs one argument" >&2; return 2; }
+  if [ -d "$1" ]; then
+    da_rr_home=$(da_node_home "$1") || return
+    if [ "$da_rr_home" != "$(da_root "$1")" ]; then
+      printf '%s\n' "$da_rr_home"
+      return 0
+    fi
+  fi
+  printf '%s\n' "$1"
+}
+
 # The physical node directory of a project root. A checkout may hold .agent as
 # a symlink to the node of another checkout of the same Git repository, as an
 # orchestrator links it into worker worktrees: that is a shared node, and its
@@ -35,7 +74,8 @@ da_node_dir() {
   [ "$#" -eq 1 ] || { echo "runtime.sh: da_node_dir needs one argument" >&2; return 2; }
   da_nd_root=$(da_root "$1") || return
   if [ ! -L "$da_nd_root/.agent" ]; then
-    printf '%s\n' "$da_nd_root/.agent"
+    da_nd_home=$(da_node_home "$da_nd_root") || return
+    printf '%s\n' "$da_nd_home/.agent"
     return 0
   fi
   da_nd_target=$(CDPATH='' cd -- "$da_nd_root/.agent" 2>/dev/null && pwd -P) || {
@@ -55,11 +95,16 @@ da_node_dir() {
   printf '%s\n' "$da_nd_target"
 }
 
-# Succeeds when root's .agent is an accepted link to another checkout's node.
+# Succeeds when root's .agent is an accepted link to another checkout's node,
+# or root is a linked worktree that uses the main checkout's node.
 da_node_shared() {
   [ "$#" -eq 1 ] || { echo "runtime.sh: da_node_shared needs one argument" >&2; return 2; }
   da_ns_root=$(da_root "$1") || return
-  [ -L "$da_ns_root/.agent" ] && da_node_dir "$da_ns_root" >/dev/null 2>&1
+  if [ -L "$da_ns_root/.agent" ]; then
+    da_node_dir "$da_ns_root" >/dev/null 2>&1
+    return
+  fi
+  [ "$(da_node_home "$da_ns_root" 2>/dev/null)" != "$da_ns_root" ]
 }
 
 da_state_dir() {

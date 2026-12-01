@@ -435,6 +435,7 @@ lookup)
   [ -n "$query" ] || refuse "lookup requires --query <text>" "Run this call again with --query and the words to search for"
   case "$limit" in *[!0-9]*|"") refuse "--limit must be an integer from 1 to 100" "Pass such a number, or drop --limit for 20" ;; esac
   [ "$limit" -ge 1 ] && [ "$limit" -le 100 ] || refuse "--limit must be an integer from 1 to 100" "Pass such a number, or drop --limit for 20"
+  root=$(da_record_root "$root") || exit 1
   [ -d "$root/.agent" ] || refuse "$root/.agent does not exist" "Pass the folder that holds .agent/ as the last argument"
   run_lookup "$root" "$query" "$limit" || exit 1
   exit 0 ;;
@@ -512,6 +513,7 @@ new)
     refuse "--type must be fact or reference (got '$type')" "Pass one of those, or drop --type" ;;
   esac
 
+  root=$(da_record_root "$root") || exit 1
   agent="$root/.agent"
   memory="$agent/memory.md"
   memdir="$agent/memory"
@@ -634,6 +636,7 @@ supersede)
     esac
   fi
 
+  root=$(da_record_root "$root") || exit 1
   agent="$root/.agent"
   memory="$agent/memory.md"
   memdir="$agent/memory"
