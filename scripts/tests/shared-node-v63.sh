@@ -100,15 +100,33 @@ mkdir -p "$scratch/nogit"
 ln -s "$main_node" "$scratch/nogit/.agent"
 refused 'a link from a root that is not a Git checkout' "$scratch/nogit"
 
-# A worktree with no link names the main checkout's node and says the change
-# lives in the worktree, where the generic message named neither.
-git -C "$main" worktree add -q "$scratch/wt-none" -b wt-none
-if (cd "$scratch/wt-none" && bash "$scripts/status.sh" >/dev/null 2>"$scratch/err"); then fail 'status.sh ran in a worktree with no node'; fi
-grep -qF "changes made here live in this worktree and the node is the main checkout's, at $main_node" "$scratch/err" || fail "status.sh in a worktree with no node: $(cat "$scratch/err")"
-if (cd "$scratch/wt-none" && bash "$scripts/checkpoint.sh" --tool x --area svc --summary 'Must not land' --verify n/a >/dev/null 2>"$scratch/err"); then
-  fail 'checkpoint.sh ran in a worktree with no node'
-fi
-grep -qF "the change lives in this worktree, which holds no .agent, and the node is the main checkout's, at $main_node. Link that node here" "$scratch/err" || fail "checkpoint.sh in a worktree with no node: $(cat "$scratch/err")"
+# A worktree with no session log of its own, holding no .agent or only the
+# node's tracked files as track-shared checks out, uses the main checkout's
+# node with no link: it logs there, and nothing lands in the worktree.
+c="$main/.agent/rules/contract.md"
+awk '/^## Quality bar/ { q = 1 } q && /^## / && !/^## Quality bar/ { q = 0 } q' "$c" >"$main/.agent/rules/quality-bar.md"
+awk '/^## Quality bar/ { q = 1 } q && /^## / && !/^## Quality bar/ { q = 0 } !q' "$c" >"$c.body" && mv "$c.body" "$c"
+sed 's/^\(- [A-Za-z][^:]*:\) <.*>$/\1 filled/' "$c" >"$c.body" && mv "$c.body" "$c"
+printf '#!/usr/bin/env bash\nprintf "1..1\\nok 1 - worktree check\\n"\n' >"$scripts/checks.sh"
+bash "$scripts/index.sh" ensure --root "$main" >/dev/null 2>&1
+for kind in none part; do
+  wtk="$scratch/wt-$kind"
+  git -C "$main" worktree add -q "$wtk" -b "wt-$kind"
+  if [ "$kind" = part ]; then
+    mkdir -p "$wtk/.agent/rules"
+    cp "$main/.agent/purpose.md" "$wtk/.agent/purpose.md"
+  fi
+  out=$(cd "$wtk" && bash "$scripts/status.sh" 2>&1) || fail "status.sh refused the worktree with $kind: $out"
+  printf '%s\n' "$out" | grep -qF "WORKTREE: this worktree uses the main checkout's node at $main_node." || fail "status.sh in the worktree with $kind did not name the main node: $out"
+  case "$out" in *'REPAIR: session-log.md'* | *'REPAIR: memory.md'*) fail "status.sh in the worktree with $kind asked to repair the main node's files: $out" ;; esac
+  printf 'change\n' >"$wtk/change-$kind.txt"
+  git -C "$wtk" add "change-$kind.txt"
+  git -C "$wtk" -c user.name=t -c user.email=t@t commit -q -m "change $kind"
+  out=$(cd "$wtk" && bash "$scripts/checkpoint.sh" --tool "wt-$kind" --area svc --checks t --base HEAD~1 --policy completion --summary "Worktree with $kind checkpointed" 2>&1) \
+    || fail "checkpoint.sh refused the worktree with $kind: $out"
+  grep -qF "(wt-$kind) Worktree with $kind checkpointed (svc). verify: pass." "$main/.agent/session-log.md" || fail "the worktree with $kind did not log to the main node: $out"
+  [ ! -e "$wtk/.agent/session-log.md" ] || fail "checkpoint.sh wrote a session log into the worktree with $kind"
+done
 
 # A reader sees the linked node as the node: links.sh audits the same files
 # from the worktree as from the main checkout

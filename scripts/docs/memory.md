@@ -11,7 +11,7 @@ Usage: memory.sh lookup --query <text> [--limit <n>] [root]
          [--scope <project|package|root>] [--type <fact|reference>] [root]
 ```
 
-`root` defaults to `.` and `scope` defaults to `project`, `type` to `fact`. Writes `<root>/.agent/memory/<slug>.md` and appends its index line to `<root>/.agent/memory.md` — both or neither: every check runs before any write happens.
+`root` defaults to `.` and `scope` defaults to `project`, `type` to `fact`. Writes `<root>/.agent/memory/<slug>.md` and appends its index line to `<root>/.agent/memory.md` — both or neither: every check runs before any write happens. A linked worktree whose `.agent` has no session log of its own reads and writes the main checkout's memory (`scripts/docs/runtime.md`), so a fact written there survives the worktree.
 
 `new` and `supersede` end their output with `written` or `superseded`, the slug, and the fact file's version, separated by tabs. The version is what `--expected` takes.
 

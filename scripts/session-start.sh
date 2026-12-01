@@ -11,9 +11,9 @@
 # status.sh can count it in its HOOK: line without running this hook.
 #
 # --project names the folder the session runs in. A linked worktree of this
-# node's checkout that holds no .agent of its own gets this node, under a
-# header that names it and says the worktree holds no entry point. Any other
-# folder that is not the node's prints nothing.
+# node's checkout that has no session log of its own, because it holds no
+# .agent or only the node's tracked files, gets this node, under a header
+# that names it. Any other folder that is not the node's prints nothing.
 set -u
 unset CDPATH
 
@@ -46,17 +46,32 @@ esac
 scripts=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 0
 node=$(cd "$scripts/../.." 2>/dev/null && pwd -P) || exit 0
 [ -f "$scripts/status.sh" ] || exit 0
+# Run from a worktree's own copy of the scripts, as track-shared nodes that
+# track them check out, the node is still the main checkout's.
+if [ -f "$scripts/runtime.sh" ]; then
+  # shellcheck source=runtime.sh
+  . "$scripts/runtime.sh"
+  home=$(da_node_home "$node" 2>/dev/null) || exit 0
+  if [ "$home" != "$node" ]; then
+    [ -n "$project" ] || project=$node
+    node=$home
+    scripts="$home/.agent/scripts"
+    [ -f "$scripts/status.sh" ] || exit 0
+  fi
+fi
 
 worktree=""
 if [ -n "$project" ]; then
   project=$(cd "$project" 2>/dev/null && pwd -P) || exit 0
-  if [ -e "$project/.agent" ] || [ -L "$project/.agent" ]; then
+  if [ -L "$project/.agent" ] || [ -f "$project/.agent/session-log.md" ]; then
     # A worker checkout may link this node in as its own.
     [ "$(cd "$project/.agent" 2>/dev/null && pwd -P)" = "$node/.agent" ] || exit 0
   else
+    # A worktree with no .agent, or with only the node's tracked files, as
+    # Git checks out under track-shared, has no session log of its own.
     top=$(cd "$project" && t=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$t" && pwd -P) || exit 0
     common=$(cd "$project" && c=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$c" && pwd -P) || exit 0
-    [ "$top" = "$project" ] && [ "$common" = "$node/.git" ] || exit 0
+    [ "$top" = "$project" ] && [ "$common" = "$node/.git" ] && [ "$project" != "$node" ] || exit 0
     worktree=$project
   fi
 fi
@@ -74,7 +89,7 @@ if [ -n "$worktree" ]; then
   call_tail0="bash '$node/.agent/scripts/status.sh' --load --tail 0 '$node'"
   where="$node/.agent/"
   log_path="$node/.agent/session-log.md"
-  note=" This worktree holds no .agent/ and no entry point, so that node is the main checkout's, and the changes made here live in this worktree."
+  note=" This worktree has no session log of its own, so that node is the main checkout's: the changes made here live in this worktree, and the scripts log and remember in that node."
 elif [ -n "$home" ] && [ "$node" = "$home" ]; then
   call='bash ~/.agent/scripts/status.sh --load ~'
   call_tail0='bash ~/.agent/scripts/status.sh --load --tail 0 ~'

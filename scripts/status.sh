@@ -118,6 +118,18 @@ finding() { # severity code path message default-text
   fi
 }
 
+# A linked worktree that uses the main checkout's node reports that node.
+status_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)
+if [ -n "$status_dir" ] && [ -f "$status_dir/runtime.sh" ]; then
+  # shellcheck source=runtime.sh
+  . "$status_dir/runtime.sh"
+  asked_root=$root
+  root=$(da_record_root "$root") || exit 1
+  if [ "$root" != "$asked_root" ] && [ "$format" = text ]; then
+    notes+="WORKTREE: this worktree uses the main checkout's node at $root/.agent. Your changes live in this worktree; the session log, memory, and checkpoint state live in that node, and the scripts write there themselves."$'\n'
+  fi
+fi
+
 agent="$root/.agent"
 if [ ! -d "$agent" ]; then
   # A linked worktree that holds no node: its main checkout may hold one.
