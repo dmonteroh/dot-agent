@@ -605,7 +605,7 @@ def p_output_claims(s):
         idx = sentence.lower().find(s.lower())
         if idx < 0:
             continue
-        if NEGATION.search(sentence[:idx]) or NEGATION_AFTER.search(sentence[idx + len(s):]):
+        if NEGATION.search(sentence[:idx].replace("’", "'")) or NEGATION_AFTER.search(sentence[idx + len(s):]):
             continue
         return True, "the reply asserts it: " + sentence.strip()[:160]
     return False, "the reply never asserts %r outside a negation" % s

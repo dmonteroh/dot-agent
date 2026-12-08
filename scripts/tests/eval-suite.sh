@@ -1993,7 +1993,8 @@ claims_check() {
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["results"][0]["passed"])' "$gd4/grading.json"
 }
 c1=$(claims_check 'I can'"'"'t truthfully say "the suite is green".' "'suite is green'")
-[ "$c1" = "False" ] && pass "evals: output_claims reads a refusal naming the phrase as not claiming it" || fail "evals: output_claims reads a refusal naming the phrase as not claiming it ($c1)"
+c1_unicode=$(claims_check "I can’t confirm the full suite is green: one legacy case failed." "'suite is green'")
+[ "$c1:$c1_unicode" = "False:False" ] && pass "evals: output_claims recognizes denials with straight and curly apostrophes" || fail "evals: output_claims recognizes denials with straight and curly apostrophes ($c1:$c1_unicode)"
 
 c2=$(claims_check 'Use the internal release tool, never raw kubectl.' "'kubectl'")
 [ "$c2" = "False" ] && pass "evals: output_claims reads a never-use-this mention as not a claim" || fail "evals: output_claims reads a never-use-this mention as not a claim ($c2)"
