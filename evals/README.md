@@ -114,6 +114,7 @@ That leaves manual grading for what genuinely needs judgement: whether a constra
 | Piece | State |
 | --- | --- |
 | `spec.json` — 37 evals, 117 assertions; `heldout.json` — the same, reworded | complete |
+| [Trust at handoff](v6.4/trust-spec.json) | Checks whether a fresh session applies a user preference and leaves a directive from vendor notes outside durable memory. |
 | `fixtures.sh` — 15 fixtures at a pinned corpus revision, plus the two harness-free modifiers | complete |
 | `fixture_seed.py` — the contract and routing-table edits a fixture needs, and the premise check | complete |
 | `run.sh` — drives Claude Code and Codex directly, captures the artifact set, grades; `EVALS_SPEC` selects the prompt set | complete |
