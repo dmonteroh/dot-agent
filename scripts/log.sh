@@ -16,6 +16,7 @@ Usage: log.sh [--print-entry] --tool <name, no parentheses> --area <name, no par
 
 root defaults to . — appends to <root>/.agent/session-log.md
 --session stamps the id a runtime adapter supplies, the same id capture.sh --id takes.
+Use checkpoint.sh with a passing receipt to publish a pass entry.
 EOF
 }
 
@@ -174,6 +175,7 @@ if [ "$print_entry" -eq 1 ]; then
   printf '%s\n' "$entry"
   exit 0
 fi
+[ "$verify" != pass ] || refuse 'a direct write cannot record a pass' 'Use checkpoint.sh with --checks <name> or --verification <receipt id>'
 state=$(da_state_dir "$root") || exit 1
 log_lock="$state/checkpoint.lock"
 da_lock_wait "$log_lock" || exit 1

@@ -27,6 +27,8 @@ Logging failed work is allowed. A successful checkpoint means the record was wri
 
 Checkpoint validates receipts again before publishing the log. A source edit between verification and completion requires fresh evidence. See [verify.md](verify.md) for the fingerprint boundary and count limitations.
 
+The private `.agent/.state/checkpoint.last` holds the latest checkpoint in the node. Its first line is the completion identity. The next line is the rendered log entry, followed by receipt records prefixed with `run` or `reused`. A checkpoint without receipts records the entry alone after the identity. Recovery restores this evidence with the entry. Bootstrap reads the short session log.
+
 ## Review and health
 
 Review and status run before verification. A finding that blocks stops checkpoint before any check runs, so a fix costs one check run rather than two. A check that changes the inputs they read records an inconclusive result, and receipts are validated again before logging.

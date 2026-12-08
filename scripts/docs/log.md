@@ -22,7 +22,7 @@ A summary containing `verify:` is refused too. The entry already carries one ver
 
 Words are counted, not punctuation: a free-standing separator — an em dash, a lone hyphen — does not spend the ceiling. Separators are matched as literal bytes rather than by asking the locale what counts as a letter. That is because under a locale whose alphanumeric table covers the em dash's leading byte `0xE2`, such as ISO-8859-1 or UTF-8, `[[:alnum:]]` treats that byte as a letter and the dash spends a word. `LC_ALL=C` is not such a locale, so the bug hides there.
 
-`--print-entry` validates and renders one entry without writing. Checkpoint uses this mode for recoverable publication. Direct writes share the checkpoint lock. The script needs `runtime.sh` beside it.
+`--print-entry` validates and renders one entry without writing. Checkpoint uses this mode for recoverable publication. Direct writes share the checkpoint lock and accept `fail` or `n/a`. Publish a pass through `checkpoint.sh --checks <name>` or `checkpoint.sh --verification <receipt id>`. The script needs `runtime.sh` beside it.
 
 ## Session id
 

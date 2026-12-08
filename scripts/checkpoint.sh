@@ -43,7 +43,7 @@ cleanup() {
   [ -z "$status_out" ] || rm -f -- "$status_out"
   [ -z "$status_err" ] || rm -f -- "$status_err"
   if [ -n "$prepare" ]; then
-    rm -f -- "$prepare/before" "$prepare/after" "$prepare/fingerprint" "$prepare/head" "$prepare/node" "$prepare/log"
+    rm -f -- "$prepare/before" "$prepare/after" "$prepare/fingerprint" "$prepare/head" "$prepare/node" "$prepare/log" "$prepare/evidence"
     rmdir "$prepare" 2>/dev/null || true
   fi
   [ -z "$lock" ] || da_unlock "$lock"
@@ -171,10 +171,11 @@ replace_state() {
   cp -- "$1" "$2.tmp.$$" && mv -f -- "$2.tmp.$$" "$2" || refuse 'the entry is logged but its commit could not be recorded' 'Check that .agent/.state is writable. Do not log this work again'
 }
 record_last() {
-  printf '%s\n' "$1" >"$last.tmp.$$" && mv -f -- "$last.tmp.$$" "$last" || refuse 'the entry is logged but its identity could not be recorded' 'Check that .agent/.state is writable. Do not log this work again'
+  { printf '%s\n' "$1" && { [ ! -f "$pending/evidence" ] || cat "$pending/evidence"; }; } >"$last.tmp.$$" \
+    && mv -f -- "$last.tmp.$$" "$last" || refuse 'the entry is logged but its evidence could not be recorded' 'Check that .agent/.state is writable. Do not log this work again'
 }
 clear_pending() {
-  rm -f -- "$pending/before" "$pending/after" "$pending/fingerprint" "$pending/head" "$pending/node" "$pending/log"
+  rm -f -- "$pending/before" "$pending/after" "$pending/fingerprint" "$pending/head" "$pending/node" "$pending/log" "$pending/evidence"
   rmdir "$pending" || refuse 'the entry is logged but .agent/.state/checkpoint.pending holds unexpected files' 'Inspect that folder and remove it. Do not log this work again'
 }
 publish_log() {
@@ -191,6 +192,9 @@ if [ -e "$pending" ]; then
   for part in before after fingerprint log; do
     [ -f "$pending/$part" ] && [ ! -L "$pending/$part" ] || refuse 'the checkpoint recovery record is incomplete' 'Compare .agent/.state/checkpoint.pending/log with .agent/session-log.md and remove the pending folder. Run this call again only if the entry is not in the session log'
   done
+  if [ -e "$pending/evidence" ] || [ -L "$pending/evidence" ]; then
+    [ -f "$pending/evidence" ] && [ ! -L "$pending/evidence" ] || refuse 'checkpoint recovery evidence is not a plain file' 'Inspect .agent/.state/checkpoint.pending before retrying'
+  fi
   pending_before=$(cat "$pending/before")
   pending_after=$(cat "$pending/after")
   pending_fingerprint=$(cat "$pending/fingerprint")
@@ -231,7 +235,8 @@ if [ "$is_git" -eq 1 ]; then
 fi
 node=$start_node
 identity=$(identify) || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
-last_identity=$(cat "$last" 2>/dev/null)
+last_identity=""
+[ ! -f "$last" ] || IFS= read -r last_identity <"$last"
 # A --node-only entry reviewed no commit, so it answers only --node-only.
 if [ "$last_identity" = "$identity" ] || { [ "$node_only" -eq 1 ] && [ "$last_identity" = "$identity node-only" ]; }; then
   echo 'checkpoint.sh: unchanged; this content is already recorded'
@@ -356,6 +361,8 @@ if [ "$blocked" -ne 0 ]; then
 fi
 
 verify="$requested_verify"
+new_receipts=""
+evidence=""
 if [ -n "$checks" ]; then
   case "$checks" in ,*|*,|*,,*) refuse '--checks holds an empty name' 'Pass check names separated by single commas' ;; esac
   IFS=',' read -r -a check_names <<<"$checks"
@@ -367,6 +374,7 @@ if [ -n "$checks" ]; then
     IFS=$'\t' read -r tag receipt outcome recorded_check command_exit count extra <<<"$result"
     [ "$tag" = receipt ] && [ -n "$receipt" ] && [ -z "${extra:-}" ] || refuse "verification did not produce a receipt (exit $run_rc), so no log entry was written" 'Fix what the lines above report, or pass a check name that .agent/scripts/checks.sh defines, then run this call again'
     receipts="${receipts:+$receipts,}$receipt"
+    new_receipts="${new_receipts:+$new_receipts,}$receipt"
   done
 fi
 if [ -n "$receipts" ]; then
@@ -391,6 +399,11 @@ if [ -n "$receipts" ]; then
       failed_checks="${failed_checks:+$failed_checks, }$recorded_check"
     fi
     printf 'VERIFY: %s %s exit=%s tests=%s receipt=%s\n' "$recorded_check" "$outcome" "$command_exit" "$count" "$receipt"
+    case ",$new_receipts," in
+      *,"$receipt",*) origin=run ;;
+      *) origin=reused ;;
+    esac
+    evidence="$evidence$(printf '\n%s\t%s' "$origin" "$result")"
   done
   if [ "$requested_verify" = pass ] && [ "$verify" != pass ]; then refuse 'the receipt does not support --verify pass' 'Fix the failure and run this call again with --checks <name>, or record the failure with --verify fail'; fi
   if [ "$verify" != pass ] && [ "$requested_verify" != fail ]; then
@@ -435,6 +448,7 @@ pending_after=$(hash_file "$prepare/log") || refuse 'could not prepare the check
 printf '%s\n' "$pending_before" >"$prepare/before" || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
 printf '%s\n' "$pending_after" >"$prepare/after" || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
 printf '%s\n' "$identity" >"$prepare/fingerprint" || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
+printf 'entry\t%s%s\n' "$entry" "$evidence" >"$prepare/evidence" || refuse 'could not prepare checkpoint evidence' 'Check that .agent/.state is writable, then run this call again'
 if [ "$is_git" -eq 1 ]; then
   # --node-only reviews no commit, so it leaves the mark where it was.
   if [ "$node_only" -eq 0 ]; then
