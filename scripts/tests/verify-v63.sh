@@ -79,7 +79,7 @@ verify="$root/.agent/scripts/verify.sh"
 
 version=$(bash "$verify" --version)
 printf '%s\n' "$version" | grep -qF 'dot-agent v6.3' \
-  && printf '%s\n' "$version" | grep -qF 'receipt schema 3' \
+  && printf '%s\n' "$version" | grep -qF 'receipt schema 4' \
   && ok "version identifies dot-agent and receipt schema" || bad "incomplete version output: $version"
 
 expect_rc 0 "genuine TAP success and paths with spaces" bash "$verify" run test --root "$root"
@@ -503,6 +503,9 @@ case "$1" in
   tapmix) printf 'ok 1 - skiplist # skip\n  ---\n  example: |\n    1..0\n  ...\nok 2 - name contains # skipper\n1..2\n' ;;
   tapgroup) printf '    ok 1 - skipped # SKIP\n    1..1\nok 1 - group\n1..1\n' ;;
   tapchildren) printf '    ok - ran\n    ok - skipped # SKIP\n    1..2\nok 1 - group\n1..1\n' ;;
+  tapmasked) printf 'TAP version 13\n1..1\nnot ok 1 - failure\n' ;;
+  tapbail) printf 'TAP version 13\n1..1\nok 1 - assertion\nBail out! setup lost\n' ;;
+  taptodo) printf '1..2\nnot ok 1 - known failure # tOdO fix later\nok 2 - ran\n' ;;
   cutversion) printf 'TAP version 13\nok 1 - one\nRan 3 tests in 0.100s\n' ;;
   cutplan) printf '1..3\nok 1 - one\nRan 3 tests in 0.100s\n' ;;
   build) printf 'built\n' >>src/input.txt; printf 'built\n' ;;
@@ -535,10 +538,13 @@ tapskip inconclusive 0
 tapmix pass 1
 tapgroup inconclusive 0
 tapchildren pass 1
+tapmasked fail 1
+tapbail fail 1
+taptodo pass 1
 cutversion inconclusive unknown
 cutplan inconclusive unknown
 EOF
-[ "$auto_rows" -eq 16 ] && ok "every auto row ran" || bad "auto rows ran: $auto_rows"
+[ "$auto_rows" -eq 19 ] && ok "every auto row ran" || bad "auto rows ran: $auto_rows"
 # why names the cause of the run just recorded, in the one word checkpoint.sh
 # reads, and the run's last line carries the matching next step.
 auto_why() {
@@ -547,6 +553,8 @@ auto_why() {
 }
 auto_case pytestnone inconclusive 0
 auto_why empty 'pytestnone exited 0 and ran 0 tests, so the result is inconclusive\. Run it over at least one test$'
+expect_rc 1 "a TAP failure with exit zero fails verification" bash "$auto_verify" run tapmasked --root "$auto_root"
+auto_why failed 'tapmasked reported a TAP failure or bailout but exited 0\. Fix .* to propagate the test runner.*exit status$'
 auto_case goplain inconclusive unknown
 auto_why uncounted "goplain exited 0, but its output carries no test count this script reads.*Make \.agent/scripts/checks\.sh run the runner with its TAP reporter.*Leave the project's own test command as it is$"
 auto_case build inconclusive unknown

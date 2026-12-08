@@ -24,7 +24,7 @@ mode=$(cat .agent/scripts/test-mode)
 case "$mode" in
   pass) printf 'TAP version 13\n1..1\nok 1 - fixture\n# tests 1\n' ;;
   zero) printf 'TAP version 13\n1..0\n# tests 0\n' ;;
-  fail) printf 'TAP version 13\n1..1\nnot ok 1 - fixture\n# tests 1\n'; exit 9 ;;
+  fail) printf 'TAP version 13\n1..1\nnot ok 1 - fixture\n# tests 1\n' ;;
   silent) printf 'all good\n' ;;
   mutate) printf 'changed\n' >>src/mutated.ts; printf 'TAP version 13\n1..1\nok 1 - fixture\n' ;;
 esac

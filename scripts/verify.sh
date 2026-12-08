@@ -3,7 +3,7 @@ set -u
 export LC_ALL=C
 unset CDPATH
 
-schema_version=3
+schema_version=4
 self_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=runtime.sh
 . "$self_dir/runtime.sh"
@@ -22,6 +22,7 @@ ran. TEST_COUNT_FORMAT=auto counts TAP, and otherwise the closing summary of
 node --test, pytest, unittest, Jest, Vitest, cargo test, go test -v, minitest,
 and bun test. tap counts TAP alone. A runner outside that list needs its TAP
 reporter in .agent/scripts/checks.sh. Skipped tests are not counted.
+A reported TAP failure or bailout fails the check even when the driver exits 0.
 
 why prints one word for a current receipt: pass, failed, uncounted (a
 positive check with no test count in its output), format (the same, when
@@ -156,13 +157,14 @@ is_positive_check() {
   return 1
 }
 
-tap_count() {
+tap_result() {
   awk '
     /^ +---[[:space:]]*$/ && !yaml { yaml=index($0,"-"); next }
     yaml {
       if ($0 ~ /^ +\.\.\.[[:space:]]*$/ && index($0,".") == yaml) yaml=0
       next
     }
+    /^[[:blank:]]*Bail out!/ { failed=1; next }
     /^ *(1\.\.|(ok|not ok)([[:space:]]|$))/ {
       line=$0
       sub(/^ +/, "", line)
@@ -182,24 +184,26 @@ tap_count() {
         sub(/[^0-9].*$/, "", result)
         if (result != ++results) bad=1
       }
+      expected = tolower(line) ~ /[[:space:]]+#[[:space:]]*(skip|todo)([[:space:]]|$)/
+      if (!depth && !expected && line ~ /^not ok([[:space:]]|$)/) failed=1
       # A parent result closes the preceding indented subtest. A whole
       # skipped group supplies no more execution evidence than a skipped leaf.
-      if (tolower(line) !~ /[[:space:]]+#[[:space:]]*(skip|todo)([[:space:]]|$)/ &&
-          (!child_plan[depth+1] || executed[depth+1])) executed[depth]++
+      if (!expected && (!child_plan[depth+1] || executed[depth+1])) executed[depth]++
       delete child_plan[depth+1]
       delete executed[depth+1]
     }
     END {
-      if (!bad && plans == 1 && n ~ /^[0-9]+$/ && results+0 == n+0) print executed[0]+0
-      else print "unknown"
+      count = "unknown"
+      if (!bad && plans == 1 && n ~ /^[0-9]+$/ && results+0 == n+0) count=executed[0]+0
+      printf "%s\t%d\n", count, failed+0
     }
   ' "$1"
 }
 
 # TAP output opens with a version line or carries a top-level plan. With
-# TEST_COUNT_FORMAT=auto such output is counted by tap_count alone, so a
+# TEST_COUNT_FORMAT=auto such output is counted by tap_result alone, so a
 # summary line never stands in for a TAP stream that was cut short.
-is_tap() { grep -Eq '^(TAP version [0-9]+|1\.\.[0-9]+)' "$1"; }
+is_tap() { grep -Eq '^(TAP version [0-9]+|1\.\.[0-9]+|Bail out!)' "$1"; }
 
 # The number of tests a runner's own closing summary says passed or failed, or
 # "unknown" when no line has one of these shapes. Each shape was read from the
@@ -503,12 +507,18 @@ rm -f "$watchdog_marker"
 drive "$root" "$out_tmp"
 after=$(da_fingerprint "$root") || exit 2
 count=unknown
+tap_failed=0
 output_lost=0
 [ -f "$out_tmp" ] || output_lost=1
 if [ "$output_lost" -eq 0 ]; then
   case "$TEST_COUNT_FORMAT" in
-    tap) count=$(tap_count "$out_tmp") ;;
-    auto) if is_tap "$out_tmp"; then count=$(tap_count "$out_tmp"); else count=$(summary_count "$out_tmp"); fi ;;
+    tap) IFS=$'\t' read -r count tap_failed <<<"$(tap_result "$out_tmp")" ;;
+    auto)
+      if is_tap "$out_tmp"; then
+        IFS=$'\t' read -r count tap_failed <<<"$(tap_result "$out_tmp")"
+      else
+        count=$(summary_count "$out_tmp")
+      fi ;;
   esac
 fi
 # A receipt holds a count of digits or "unknown", and check refuses any other.
@@ -523,6 +533,9 @@ elif [ "$driver_rc" -ne 0 ]; then
   status=fail
 elif [ "$output_lost" -eq 1 ]; then
   status=inconclusive
+elif [ "$tap_failed" = 1 ]; then
+  status=fail
+  why="$check reported a TAP failure or bailout but exited 0. Fix $CHECK_DRIVER to propagate the test runner's exit status"
 elif is_positive_check "$check" && { [ "$count" = unknown ] || [ "$count" -eq 0 ]; }; then
   status=inconclusive
   why=$(inconclusive_reason "$check" "$count")
