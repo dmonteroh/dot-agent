@@ -865,10 +865,10 @@ mkdir -p "$logroot"
 logcopy="$logroot/.agent/scripts/log.sh"
 sessionlog="$logroot/.agent/session-log.md"
 
-"$logcopy" --tool claude --area testing --verify pass --summary "smoke test entry for the log script" "$logroot" >/dev/null 2>&1
+"$logcopy" --tool claude --area testing --verify n/a --summary "smoke test entry for the log script" "$logroot" >/dev/null 2>&1
 rc=$?
 [ "$rc" -eq 0 ] && pass "log.sh: valid append exits 0" || fail "log.sh: valid append exits 0"
-expected_line="- [$(today)] (claude) smoke test entry for the log script (testing). verify: pass."
+expected_line="- [$(today)] (claude) smoke test entry for the log script (testing). verify: n/a."
 grep -qxF -- "$expected_line" "$sessionlog" && pass "log.sh: appended entry matches the expected line exactly" || fail "log.sh: appended entry matches the expected line exactly"
 
 recent=$("$logroot/.agent/scripts/status.sh" "$logroot" 2>&1)
@@ -879,7 +879,7 @@ else
 fi
 
 before8=$(cat "$sessionlog")
-"$logcopy" --tool claude --area testing --verify pass --summary "$(words_n 26)" "$logroot" >/dev/null 2>&1
+"$logcopy" --tool claude --area testing --verify n/a --summary "$(words_n 26)" "$logroot" >/dev/null 2>&1
 rc=$?
 after8=$(cat "$sessionlog")
 [ "$rc" -ne 0 ] && pass "log.sh: over-ceiling summary (26 words) rejected" || fail "log.sh: over-ceiling summary (26 words) rejected"
@@ -894,14 +894,14 @@ after8b=$(cat "$sessionlog")
 
 nolog="$WORK/log-no-session-log"
 mkdir -p "$nolog/.agent"
-"$LOGSH" --tool claude --area testing --verify pass --summary "should not write" "$nolog" >/dev/null 2>&1
+"$LOGSH" --tool claude --area testing --verify n/a --summary "should not write" "$nolog" >/dev/null 2>&1
 rc=$?
 [ "$rc" -ne 0 ] && pass "log.sh: missing session-log.md rejected" || fail "log.sh: missing session-log.md rejected"
 [ ! -e "$nolog/.agent/session-log.md" ] && pass "log.sh: missing session-log.md creates nothing" || fail "log.sh: missing session-log.md creates nothing"
 
-"$logcopy" --tool claude --area testing --verify pass --summary "Renamed submitPayment in src/client.ts, commit 47feccc" "$logroot" >/dev/null 2>&1
+"$logcopy" --tool claude --area testing --verify n/a --summary "Renamed submitPayment in src/client.ts, commit 47feccc" "$logroot" >/dev/null 2>&1
 rc=$?
-[ "$rc" -eq 0 ] && tail -n 1 "$sessionlog" | grep -qF ') Renamed submitPayment in src/client.ts, commit 47feccc (testing). verify: pass.' && pass "log.sh: a summary naming a file or a SHA is written as given" || fail "log.sh: a summary naming a file or a SHA is written as given"
+[ "$rc" -eq 0 ] && tail -n 1 "$sessionlog" | grep -qF ') Renamed submitPayment in src/client.ts, commit 47feccc (testing). verify: n/a.' && pass "log.sh: a summary naming a file or a SHA is written as given" || fail "log.sh: a summary naming a file or a SHA is written as given"
 
 load8=$("$logroot/.agent/scripts/status.sh" --load "$logroot" 2>&1)
 order8=$(printf '%s\n' "$load8" | grep -n '^==== ' | grep -v 'session-log.md, newest' | cut -d: -f2 | tr '\n' ' ')
@@ -1454,20 +1454,20 @@ rc=$?
 diff -r "$WORK/futroot-snapshot" "$futroot/.agent" >/dev/null 2>&1 && pass "update: newer node left untouched" || fail "update: newer node left untouched"
 
 before17=$(cat "$sessionlog")
-"$logcopy" --tool claude --area testing --verify pass --summary "line one
+"$logcopy" --tool claude --area testing --verify n/a --summary "line one
 line two" "$logroot" >/dev/null 2>&1
 rc=$?
 [ "$rc" -ne 0 ] && [ "$(cat "$sessionlog")" = "$before17" ] && pass "log.sh: multiline summary rejected, nothing written" || fail "log.sh: multiline summary rejected, nothing written"
 
-"$logcopy" --tool claude --area testing --verify pass --summary "   " "$logroot" >/dev/null 2>&1
+"$logcopy" --tool claude --area testing --verify n/a --summary "   " "$logroot" >/dev/null 2>&1
 rc=$?
 [ "$rc" -ne 0 ] && pass "log.sh: blank summary rejected" || fail "log.sh: blank summary rejected"
 
-"$logcopy" --tool claude --area "test(ing)" --verify pass --summary "parens in area" "$logroot" >/dev/null 2>&1
+"$logcopy" --tool claude --area "test(ing)" --verify n/a --summary "parens in area" "$logroot" >/dev/null 2>&1
 rc=$?
 [ "$rc" -ne 0 ] && pass "log.sh: parentheses in --area rejected" || fail "log.sh: parentheses in --area rejected"
 
-"$logcopy" --tool claude --area testing --verify pass --summary "$(words_n 24) — w25" "$logroot" >/dev/null 2>&1
+"$logcopy" --tool claude --area testing --verify n/a --summary "$(words_n 24) — w25" "$logroot" >/dev/null 2>&1
 rc=$?
 [ "$rc" -eq 0 ] && pass "log.sh: free-standing em dash does not spend the word ceiling" || fail "log.sh: free-standing em dash does not spend the word ceiling"
 
@@ -1476,11 +1476,11 @@ before17v=$(cat "$sessionlog")
 rc=$?
 [ "$rc" -ne 0 ] && [ "$(cat "$sessionlog")" = "$before17v" ] && pass "log.sh: a summary containing verify: is rejected, nothing written" || fail "log.sh: a summary containing verify: is rejected, nothing written"
 
-"$logcopy" --tool claude --area testing --verify pass --summary "Verify: the tag spelling is refused in any case" "$logroot" >/dev/null 2>&1
+"$logcopy" --tool claude --area testing --verify n/a --summary "Verify: the tag spelling is refused in any case" "$logroot" >/dev/null 2>&1
 rc=$?
 [ "$rc" -ne 0 ] && pass "log.sh: the verify: guard is case-insensitive" || fail "log.sh: the verify: guard is case-insensitive"
 
-"$logcopy" --tool claude --area testing --verify pass --summary "verified the parser against the fixture suite" "$logroot" >/dev/null 2>&1
+"$logcopy" --tool claude --area testing --verify n/a --summary "verified the parser against the fixture suite" "$logroot" >/dev/null 2>&1
 rc=$?
 [ "$rc" -eq 0 ] && pass "log.sh: the word verified without a colon still logs" || fail "log.sh: the word verified without a colon still logs"
 
@@ -2724,36 +2724,36 @@ mkdir -p "$lb"
 git -C "$lb" -c user.name=t -c user.email=t@t init -q
 git -C "$lb" checkout -q -b feat-x
 subst "$lb/.agent/scripts/log.conf" 's/^LOG_INCLUDE_BRANCH=false/LOG_INCLUDE_BRANCH=true/'
-"$LOGSH" --tool t --area a --verify pass --summary "did the thing" "$lb" >/dev/null 2>&1
-tail -n 1 "$lb/.agent/session-log.md" | grep -qF '. branch: feat-x. verify: pass.' && pass "log.sh: the branch stamp reads the checked-out branch" || fail "log.sh: the branch stamp reads the checked-out branch ($(tail -n 1 "$lb/.agent/session-log.md"))"
+"$LOGSH" --tool t --area a --verify n/a --summary "did the thing" "$lb" >/dev/null 2>&1
+tail -n 1 "$lb/.agent/session-log.md" | grep -qF '. branch: feat-x. verify: n/a.' && pass "log.sh: the branch stamp reads the checked-out branch" || fail "log.sh: the branch stamp reads the checked-out branch ($(tail -n 1 "$lb/.agent/session-log.md"))"
 
-"$LOGSH" --tool t --area a --verify pass --summary "stamped" --session s-1.x_Y "$lb" >/dev/null 2>&1
-"$LOGSH" --tool t --area a --verify pass --summary "bad id" --session 'a b' "$lb" >/dev/null 2>&1
+"$LOGSH" --tool t --area a --verify n/a --summary "stamped" --session s-1.x_Y "$lb" >/dev/null 2>&1
+"$LOGSH" --tool t --area a --verify n/a --summary "bad id" --session 'a b' "$lb" >/dev/null 2>&1
 rc_ls=$?
 ls_last=$(tail -n 1 "$lb/.agent/session-log.md")
 case "$rc_ls:$ls_last" in
-  [1-9]*:*' (t) stamped (a). branch: feat-x. session: s-1.x_Y. verify: pass.') pass "log.sh: a session id is stamped between branch and verify, and an unsafe one is refused" ;;
+  [1-9]*:*' (t) stamped (a). branch: feat-x. session: s-1.x_Y. verify: n/a.') pass "log.sh: a session id is stamped between branch and verify, and an unsafe one is refused" ;;
   *) fail "log.sh: a session id is stamped between branch and verify, and an unsafe one is refused (rc=$rc_ls; $ls_last)" ;;
 esac
 
 subst "$lb/.agent/scripts/log.conf" 's/^LOG_INCLUDE_BRANCH=true/LOG_INCLUDE_BRANCH=false/'
-"$LOGSH" --tool t --area a --verify pass --summary "did it again" "$lb" >/dev/null 2>&1
+"$LOGSH" --tool t --area a --verify n/a --summary "did it again" "$lb" >/dev/null 2>&1
 tail -n 1 "$lb/.agent/session-log.md" | grep -q 'branch:' && fail "log.sh: false leaves the entry format unchanged" || pass "log.sh: false leaves the entry format unchanged"
 
 lb2="$WORK/log-branch-norepo"
 mkdir -p "$lb2"
 "$NODE" init --preset software-development --mode ignore-all "$lb2" >/dev/null 2>&1
 subst "$lb2/.agent/scripts/log.conf" 's/^LOG_INCLUDE_BRANCH=false/LOG_INCLUDE_BRANCH=true/'
-"$LOGSH" --tool t --area a --verify pass --summary "no repo here" "$lb2" >/dev/null 2>&1
+"$LOGSH" --tool t --area a --verify n/a --summary "no repo here" "$lb2" >/dev/null 2>&1
 rc37=$?
 [ "$rc37" -eq 0 ] && tail -n 1 "$lb2/.agent/session-log.md" | grep -q 'no repo here' && ! tail -n 1 "$lb2/.agent/session-log.md" | grep -q 'branch:' && pass "log.sh: outside a git checkout the stamp is omitted, not an error" || fail "log.sh: outside a git checkout the stamp is omitted, not an error (rc=$rc37)"
 
 printf 'SUMMARY_MAX_WORDS=5\n' >>"$lb2/.agent/scripts/log.conf"
-"$LOGSH" --tool t --area a --verify pass --summary "one two three four five six" "$lb2" >/dev/null 2>&1 \
+"$LOGSH" --tool t --area a --verify n/a --summary "one two three four five six" "$lb2" >/dev/null 2>&1 \
   && fail "log.sh: the summary ceiling tunes from log.conf" || pass "log.sh: the summary ceiling tunes from log.conf"
 
 subst "$lb/.agent/scripts/log.conf" 's/^LOG_INCLUDE_BRANCH=false/LOG_INCLUDE_BRANCH=true/'
-"$LOGSH" --tool t --area a --verify pass --summary "$(words_n 25)" "$lb" >/dev/null 2>&1 \
+"$LOGSH" --tool t --area a --verify n/a --summary "$(words_n 25)" "$lb" >/dev/null 2>&1 \
   && tail -n 1 "$lb/.agent/session-log.md" | grep -q 'branch: feat-x' && pass "log.sh: the stamp spends no summary budget at the 25-word ceiling" || fail "log.sh: the stamp spends no summary budget at the 25-word ceiling"
 status_flags "$lb" | grep -q 'entries over' && fail "log.sh: a stamped max-length entry stays under the entry-shape flag" || pass "log.sh: a stamped max-length entry stays under the entry-shape flag"
 
@@ -2844,10 +2844,10 @@ lc="$WORK/logconf"
 mkdir -p "$lc"
 "$NODE" init --preset software-development --mode track-all "$lc" >/dev/null 2>&1
 printf 'SUMMARY_MAX_WORDS=25 words\n' >>"$lc/.agent/scripts/log.conf"
-"$lc/.agent/scripts/log.sh" --tool t --area a --verify pass --summary "short entry" "$lc" >/dev/null 2>&1 \
+"$lc/.agent/scripts/log.sh" --tool t --area a --verify n/a --summary "short entry" "$lc" >/dev/null 2>&1 \
   && fail "log.conf: a ceiling that is not a whole number is refused" || pass "log.conf: a ceiling that is not a whole number is refused"
 
-"$lc/.agent/scripts/log.sh" --tool t --area a --verify pass --summary --area "$lc" >/dev/null 2>&1 \
+"$lc/.agent/scripts/log.sh" --tool t --area a --verify n/a --summary --area "$lc" >/dev/null 2>&1 \
   && fail "log.sh: a flag is not accepted as another flag's value" || pass "log.sh: a flag is not accepted as another flag's value"
 
 "$lc/.agent/scripts/status.sh" --help >"$WORK/sh-help" 2>/dev/null

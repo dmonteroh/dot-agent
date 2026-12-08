@@ -12,7 +12,7 @@
 ## Context loading
 
 - Follow the entry point once per session and reload after compaction or handoff.
-- Read matching memory and routed docs before acting. For a diff, `.agent/scripts/docs.sh route --base <ref>` lists affected docs.
+- Read matching memory and choose area docs through `docs/architecture.md` before acting. For a diff, `.agent/scripts/docs.sh route --base <ref>` lists affected docs.
 - Search project context before asking about an unknown. Check Git history before repeating work marked complete.
 
 ## Implementation
