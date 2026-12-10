@@ -74,6 +74,8 @@ Read this rubric for substantial work or a review that needs it.
 - No scratch test is left in the scratch folder, and the kept tests the change made redundant are merged or deleted.
 - No existing test was weakened: no expectation edited to match new output, no assertion removed or loosened, and no skip added, unless the task changes that behavior.
 - An assertion whose expected value is computed from the same source as its actual value proves nothing. The expected value is a literal, a fixture, or an independent computation.
+- For a substantial behavior change, the kept tests were run against at least one plausible wrong version of the changed code, made by one hand edit such as a flipped condition or a dropped case. Every wrong version that passed is named as a missing input, a missing observation, a missing assertion, or dead code, and was fixed or reported. None was called harmless.
+- A test that names a path, state, or branch shows that it reached it, for example by asserting that a loop had results.
 - No unrelated diffs: every changed file traces to the task.
 - Docs are updated wherever behavior, flows, dependencies, architecture, or practices changed, citing the code or test path rather than paraphrasing it.
 - If a doc was tightened or split, the pass changed shape only: every name, value, command, path, and gotcha in the pre-edit version is still present. The word count is backed by that check rather than standing in for it.
