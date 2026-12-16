@@ -64,10 +64,28 @@ manifest_field() { grep -m1 "^  $2:" "$1/.agent/purpose.md" | sed -E "s/^[[:spac
 
 # Node files a worker may write, relative to <root>/.agent. Scripts, confs,
 # indexes, archive/, and private state never travel.
-node_files() {
-  (cd "$1/.agent" && find . \( -path ./.state -o -path ./scripts -o -path ./indexes -o -path ./archive \) -prune \
-    -o -type f -name '*.md' -print) | sed 's|^\./||' | LC_ALL=C sort
-}
+node_snapshot() (
+  set -o pipefail
+  cd "$1/.agent" || exit 2
+  # The ./ prefix distinguishes a file from wc's batch total, even for
+  # names with spaces. The base is a tab-separated, one-file-per-line table.
+  sizes=$(find . \( -path ./.state -o -path ./scripts -o -path ./indexes -o -path ./archive \) -prune \
+    -o -type f -name '*.md' -exec wc -c {} + | awk '
+      /^[[:space:]]*[0-9]+[[:space:]]+total$/ { next }
+      {
+        size = $1
+        if (!sub(/^[[:space:]]*[0-9]+[[:space:]]+\.\//, "") || /[[:cntrl:]]/) exit 1
+        print $0 "\t" size
+      }
+    ' | sort -t $'\t' -k1,1) || exit 2
+  hashes=$(printf '%s\n' "$sizes" | cut -f1 | awk '{ print ENVIRON["PWD"] "/" $0 }' | git hash-object --no-filters --stdin-paths) || exit 2
+  printf '%s\n--\n%s\n' "$sizes" "$hashes" | awk '
+    $0 == "--" { hashing = 1; next }
+    !hashing { row[++n] = $0; next }
+    { print row[++i] "\t" $0 }
+    END { if (!n || n != i) exit 1 }
+  '
+)
 
 # A worker whose .agent links to the main checkout's node writes that node
 # directly, under its locks, so there is no copy to mark or merge.
@@ -78,9 +96,10 @@ if [ "$action" = mark ]; then
   fi
   state=$(da_state_dir "$root") || exit 2
   base_tmp=$(mktemp "$state/.absorb-base.XXXXXX") || exit 2
-  node_files "$root" | while IFS= read -r rel; do
-    printf '%s\t%s\t%s\n' "$rel" "$(file_size "$root/.agent/$rel")" "$(hash_file "$root/.agent/$rel")"
-  done >"$base_tmp" && mv -f "$base_tmp" "$state/absorb-base.tsv" || { rm -f "$base_tmp"; exit 2; }
+  node_snapshot "$root" >"$base_tmp" && mv -f "$base_tmp" "$state/absorb-base.tsv" || {
+    rm -f "$base_tmp"
+    da_refuse "could not mark the worker node" "Check Markdown file permissions and remove control characters from paths" 2 || exit
+  }
   printf 'marked\t%s\n' "$(wc -l <"$state/absorb-base.tsv" | tr -d '[:space:]')"
   exit 0
 fi
@@ -101,6 +120,10 @@ main_version=$(manifest_field "$root" version)
 worker_version=$(manifest_field "$from" version)
 [ "$main_version" = "$worker_version" ] || {
   echo "absorb.sh: worker node is version $worker_version, main node is $main_version — absorb only between nodes of one version" >&2; exit 2; }
+
+snapshot=$(node_snapshot "$from") \
+  || da_refuse "could not read the worker node" "Check Markdown file permissions and remove control characters from paths" 2 || exit
+if printf '%s\n' "$snapshot" | cmp -s - "$base"; then exit 0; fi
 
 # The same locks log.sh, memory.sh, and learn.sh take, so no writer runs
 # against the main node while a worker's node merges into it.
@@ -231,7 +254,7 @@ is_learned_duplicate() { # file holding one candidate rule
   "$main_node/scripts/learn.sh" lookup --file "$1" "$root" 2>/dev/null | grep -q '^duplicate'
 }
 
-worker_files=$(node_files "$from")
+worker_files=$(printf '%s\n' "$snapshot" | awk -F '\t' 'FILENAME != "-" { hash[$1] = $3; next } hash[$1] != $3 { print $1 }' "$base" -) || exit 2
 if [ "$action" = records ]; then
   absorb_appended session-log.md
   absorb_appended memory.md

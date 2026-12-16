@@ -79,15 +79,19 @@ if bash "$absorb" records --from "$scratch/w3" "$main" >/dev/null 2>&1; then fai
 
 # memory.sh serializes on the node's memory lock
 state="$main/.agent/.state"
+worker unchanged
 mkdir -p "$state/memory.lock"
 sleep 60 &
 holder=$!
 printf '%s\n' "$holder" >"$state/memory.lock/owner"
+unchanged=0
+DA_LOCK_WAIT_SECONDS=0 bash "$absorb" records --from "$scratch/unchanged" "$main" >/dev/null || unchanged=1
 if DA_LOCK_WAIT_SECONDS=0 bash "$main/.agent/scripts/memory.sh" new --slug locked --title Locked --hook 'lock test' --fact 'Held.' "$main" >/dev/null 2>&1; then
   kill "$holder" 2>/dev/null; fail 'memory.sh wrote while another writer held the lock'
 fi
 kill "$holder" 2>/dev/null
 wait "$holder" 2>/dev/null || :
+[ "$unchanged" = 0 ] || fail 'an unchanged worker waited for the main writer lock'
 [ ! -e "$main/.agent/memory/locked.md" ] || fail 'a refused memory write left a fact file'
 bash "$main/.agent/scripts/memory.sh" new --slug unlocked --title Unlocked --hook 'lock test' --fact 'Free.' "$main" >/dev/null \
   || fail 'memory.sh did not recover a lock whose owner died'
@@ -160,4 +164,4 @@ printf 'export const client = 3;\n' >"$proj/src/client.ts"
 g commit -qam 'client change after the check'
 bash "$plinks" "$proj" | grep -q "^STALE: docs/client.md cites src/client.ts, changed in 1 commit since checked at $head_commit" \
   || fail 'the kept stamp does not report a later change to the cited code'
-exit 0
+echo "ok absorb-v63"
