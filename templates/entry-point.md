@@ -8,7 +8,7 @@
 1. Run `bash .agent/scripts/status.sh --load` once. Reuse a `dot-agent session-start hook` block containing this output. A pointer alone means run the call. Read the output here, without reopening files. Resolve REPAIR:/INDEX: before relying on affected context. GROOM: follows checkpoint policy. The output includes binding learned rules and contract, purpose, memory index and recent entries.
 2. Read matching memory facts. Find area docs with `bash .agent/scripts/docs.sh route --query "task terms"`, adding `--paths` for known files. Read applicable catalogs, sections and gotchas. Check `.agent/docs/architecture.md` for gaps or unclear matches. Repeat discovery when the task changes area.
 
-After compaction, handoff or a branch switch, rerun these steps with fresh output. A summary cannot replace them.
+After a context compaction, a handoff or a branch switch, rerun these steps with fresh output. A summary cannot replace them.
 
 Subagents, run focused tests directly and report results, blockers and any lesson with its evidence. Write `.agent/` only through its scripts, lessons only. Flags are the orchestrator's to handle, and so is `checkpoint.sh`. Leave configured checks and logging to it too.
 

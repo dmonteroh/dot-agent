@@ -9,7 +9,7 @@
 2. Open all listed `rules-*.md` pages relative to the project root. They are binding. A rule’s source is opened only to edit it, to check its provenance, or to resolve a concrete uncertainty. Follow the fallback printed for a stale cache. If rebuilding fails or is unavailable, read `.agent/rules/` and `.agent/docs/architecture.md` directly and carry on.
 3. Read matching memory facts. Find area docs with `bash .agent/scripts/docs.sh route --query "task terms"`, adding `--paths` for known files. Read applicable catalogs, sections and gotchas. Check `.agent/docs/architecture.md` for gaps or unclear matches. Repeat discovery when the task changes area.
 
-After compaction, handoff or a branch switch, rerun these steps with fresh output. A summary cannot replace them.
+After a context compaction, a handoff or a branch switch, rerun these steps with fresh output. A summary cannot replace them.
 
 Subagents, run focused tests directly and report results, blockers and any lesson with its evidence. Write `.agent/` only through its scripts, lessons only. Flags are the orchestrator's to handle, and so are `checkpoint.sh` and `index.sh ensure`. Leave configured checks and logging to it too.
 
