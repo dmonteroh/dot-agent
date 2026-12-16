@@ -12,14 +12,22 @@ bash .agent/scripts/status.sh --load --tail 0
 
 A node at the home directory takes `bash ~/.agent/scripts/status.sh --load --tail 0 ~`. `--tail 0` leaves the session-log tail out. The tail is the main session's recent history, and the task packet carries what a worker needs of it. The same call without `--tail 0` prints it, and it is the call for a node whose `status.sh` has no `--tail`. The call writes nothing under the node or anywhere else, in both index modes, so it runs in a read-only copy, a sandbox, or a checkout that is not the node's own (`scripts/docs/status.md`). It exits 0 for every node it can read, whatever it finds, and 1 only for a root that holds no `.agent/`.
 
-A worker whose session-start hook already printed a `dot-agent session-start hook` block has the output and makes no call.
+Reuse the current session’s delivered `dot-agent session-start hook` output, including a delivery with the tail omitted. A pointer alone requires the bootstrap call. A prior session’s summary cannot stand in for the current load.
+
+## What to put in the task packet
+
+Give the worker the task, paths, distinctive topic terms, known relevant files or sections and focused checks. Refer to the entry point once. Avoid embedding index pages, a second mandatory load or a second set of completion instructions. An example follows.
+
+> You are a worker. Follow the project entry point once, reusing delivered hook output. Check refund retries in `src/client.ts`. For discovery use `bash .agent/scripts/docs.sh route --query "refund retry" --paths src/client.ts`. Read matching sources and applicable catalogs. Report the result, focused tests, unresolved flags and any lesson with evidence or its record path. Leave checkpoint, configured checks and logging to the orchestrator.
+
+When the task moves, search the new area. Use `docs/architecture.md` and `memory.md` for gaps, omitted catalogs and unclear matches. A search result is a pointer. Read the source before acting.
 
 ## The output shape
 
 In order:
 
 1. Finding lines, one per line, each opening with a prefix: `GROOM:`, `REPAIR:`, `INDEX:`. Then the informational lines: `TOOLS:`, `LOAD:`, `PAYLOAD:`, `HOOK:`.
-2. In generated mode only, either the line `Index pages: …` followed by one `READ: <path>` line per page to open, or one line beginning `Index cache is stale or missing`. That line names `.agent/rules/` and `.agent/docs/architecture.md` for a worker to read directly, and tells the orchestrator's own session to run `index.sh ensure`. `READ:` paths are relative to the folder that holds `.agent/`.
+2. In generated mode only, either the line `Index pages: …` followed by one `READ: <path>` line per binding rule page to open, or one line beginning `Index cache is stale or missing`. That line names `.agent/rules/` and `.agent/docs/architecture.md` for a worker to read directly, and tells the orchestrator's own session to run `index.sh ensure`. `READ:` paths are relative to the folder that holds `.agent/`.
 3. Each always-loaded file under a line `==== <path> ====`, the path relative to the folder that holds `.agent/`. Manual mode prints `rules/learned.md`, `rules/contract.md`, `purpose.md`, `memory.md`. Generated mode prints `purpose.md` and `memory.md`.
 4. The newest session-log entries under `==== .agent/session-log.md, newest <n> entries ====`. `--tail <n>` sets the count for one call and `--tail 0` leaves the section out.
 
@@ -28,17 +36,18 @@ When the whole output would pass `PAYLOAD_MAX_BYTES`, one `REPAIR:` line naming 
 ## What a worker may run
 
 ```worker-commands
-WORKER_MAY_RUN=status.sh, links.sh, comments.sh, review.sh, index.sh check, log.sh, memory.sh, learn.sh, docs.sh
-ORCHESTRATOR_ONLY=checkpoint.sh, verify.sh, index.sh ensure, absorb.sh
+WORKER_MAY_RUN=status.sh, links.sh, comments.sh, review.sh, index.sh check, memory.sh, learn.sh lookup, learn.sh new, learn.sh revise, learn.sh pending, docs.sh route
+ORCHESTRATOR_ONLY=checkpoint.sh, verify.sh, index.sh ensure, absorb.sh, log.sh, docs.sh new, docs.sh rehook, docs.sh sync, docs.sh catalog, docs.sh check, learn.sh retire, learn.sh resolve
 ```
 
 - **Readers:** `status.sh`, `links.sh`, `comments.sh`, `review.sh`, and `index.sh check` read and print.
 - **Focused tests:** a worker runs the tests for the code it changed directly, outside `verify.sh`, and reports each command and its result.
-- **Experience records:** `memory.sh` and `learn.sh` for a lesson, and `log.sh`. Each takes the node's lock, waiting up to `DA_LOCK_WAIT_SECONDS` for a held one, so workers in one checkout, or in checkouts whose `.agent` links to the main node, write the shared files directly.
-- **Code-coupled docs:** `docs.sh`. A doc a worker writes in its own checkout reaches the main node only through `absorb.sh docs`, when the worker's code is integrated.
-- **The orchestrator's:** `checkpoint.sh` (verification, review, and completion), `verify.sh` (the configured checks, run once on the integrated change rather than again by each worker), `index.sh ensure` (it writes the generated cache), `absorb.sh` (it merges a worker's node into the main one), and handling the `GROOM:`, `REPAIR:`, and `INDEX:` flags the bootstrap prints. A helper this page does not list is the orchestrator's.
+- Workers may discover documents with `docs.sh route`. Their only writes are lessons through `memory.sh` and `learn.sh` under the normal admission rules. The orchestrator owns retirement and migration decisions. On a read-only node, report the candidate and evidence.
+- The orchestrator resolves findings, verifies any candidate against canonical sources, merges worker copies and records one outcome per integrated task through checkpoint. It handles document changes with the code they describe. A helper outside the worker list belongs to the orchestrator.
 
-Permission to run the record writers does not produce records. An orchestrator that wants lessons asks for them in the report it validates, and either lets the worker run `learn.sh` or `memory.sh` or runs them itself from the report. The session-log entry is the orchestrator's: one per integrated task, through its own checkpoint. `log.sh` stays in the worker's list, so an orchestrator may still ask for an entry.
+## Handoff
+
+Use one shared node for checkouts that can share lessons safely. Writers serialize through the node’s locks. Skip `mark`, `records` and `docs` for shared nodes. For a separate writable copy follow [the three merge steps](absorb.md#the-three-steps), including after failed attempts. Check for conflicts before discarding the worker checkout. A report that mentions no lesson does not establish that no files changed.
 
 ## Exit codes
 
@@ -61,7 +70,7 @@ The last line a refusing `checkpoint.sh`, `log.sh`, `memory.sh`, or `learn.sh` p
 
 ## What stays stable
 
-These hold across versions. A version that changes one of them raises `WORKER_CONTRACT` in the node's `status.sh` and says so in its changelog entry. `node.sh describe` prints that number from the node's own copy, so an orchestrator compares one number scoped to this interface, never the release version. This page describes revision 2. Revision 1 listed `verify.sh` in `WORKER_MAY_RUN`; revision 2 moves it to `ORCHESTRATOR_ONLY`. A node that prints `WORKER_CONTRACT=0` predates the page: its bootstrap call and markers match revision 1, and its output puts the log tail first.
+These hold across versions. A version that changes one of them raises `WORKER_CONTRACT` in the node's `status.sh` and says so in its changelog entry. `node.sh describe` prints that number from the node's own copy, so an orchestrator compares one number scoped to this interface, never the release version. Revision 3 lists binding rule pages at startup, allows topic routing and reserves log, document and retirement writes for the orchestrator. These lists guide dispatch and do not enforce permissions. Revision 1 listed `verify.sh` in `WORKER_MAY_RUN`; revision 2 moves it to `ORCHESTRATOR_ONLY`. A node that prints `WORKER_CONTRACT=0` predates the page: its bootstrap call and markers match revision 1, and its output puts the log tail first.
 
 - The bootstrap call above, and its write-free, exit-0 behavior.
 - The `==== <path> ====` marker form, and the order of the four parts.

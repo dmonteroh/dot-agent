@@ -19,6 +19,8 @@ Usage:
 - `root` defaults to `.` and the script reads and writes `<root>/.agent`.
 - `describe` writes nothing. It prints the node's manifest fields and the worker-load contract's commands as `KEY=value` lines, so an orchestrator reads what a node supports instead of comparing versions ([worker-contract.md](worker-contract.md#nodesh-describe)).
 
+For worker contract revision 3, `describe` names `docs.sh route` as a reader and reserves log and document writes for the orchestrator. Revision 2 nodes keep their original command lists.
+
 Header contracts in `operating-model.md` remain the format authority: this script writes files that carry their own header contracts, and produces nothing a header contract does not already describe.
 
 ## What init writes

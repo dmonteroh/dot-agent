@@ -7,7 +7,7 @@ Design evolution of the `.agent/` operating model. Each version captures the rea
 ## V6.4 (unreleased)
 
 - Startup includes three recent entries by default and loads generated rule pages without the routes catalog. `docs.sh route --query` finds relevant sections, catalogs and memory facts by topic. Add `--paths` for exact citations.
-- `absorb.sh` batches worker file checks and skips main-node locks for unchanged copies.
+- Worker contract 3 reserves log and document writes for the orchestrator. `absorb.sh` batches worker file checks and skips main-node locks for unchanged copies.
 
 ## V6.3 (2026-11-27): Compact contracts and verified checkpoints
 

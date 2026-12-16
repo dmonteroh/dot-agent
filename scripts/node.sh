@@ -1189,6 +1189,10 @@ describe)
   # The contract revision is read from the node's own status.sh, never from
   # this repository, so it describes the scripts the node actually runs.
   describe_contract=$(sed -n 's/^WORKER_CONTRACT=//p' "$agent/scripts/status.sh" 2>/dev/null | head -n 1)
+  if [ "$describe_contract" = 3 ]; then
+    WORKER_MAY_RUN=("status.sh" "links.sh" "comments.sh" "review.sh" "index.sh check" "memory.sh" "learn.sh lookup" "learn.sh new" "learn.sh revise" "learn.sh pending" "docs.sh route")
+    ORCHESTRATOR_ONLY+=("log.sh" "docs.sh new" "docs.sh rehook" "docs.sh sync" "docs.sh catalog" "docs.sh check" "learn.sh retire" "learn.sh resolve")
+  fi
   printf 'WORKER_CONTRACT=%s\n' "${describe_contract:-0}"
   if grep -qF -- '--load' "$agent/scripts/status.sh" 2>/dev/null; then
     home=$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)

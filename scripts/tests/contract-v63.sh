@@ -45,6 +45,8 @@ get() { printf '%s\n' "$out" | sed -n "s/^$1=//p"; }
 [ "$(get BOOTSTRAP)" = 'bash .agent/scripts/status.sh --load --tail 0' ] || fail "BOOTSTRAP is $(get BOOTSTRAP)"
 [ "$(get WORKER_MAY_RUN)" = "$page_run" ] || fail "WORKER_MAY_RUN differs from the page: $(get WORKER_MAY_RUN)"
 [ "$(get ORCHESTRATOR_ONLY)" = "$page_orch" ] || fail "ORCHESTRATOR_ONLY differs from the page: $(get ORCHESTRATOR_ONLY)"
+[ "$(get WORKER_CONTRACT)" = 3 ] && [ "$(get WORKER_MAY_RUN)" = 'status.sh, links.sh, comments.sh, review.sh, index.sh check, memory.sh, learn.sh lookup, learn.sh new, learn.sh revise, learn.sh pending, docs.sh route' ] \
+  || fail 'revision 3 must allow discovery and lessons while reserving log and document writes'
 for helper in status.sh links.sh comments.sh review.sh verify.sh index.sh log.sh memory.sh learn.sh docs.sh checkpoint.sh absorb.sh; do
   awk '/^## Exit codes$/ { on = 1; next } /^## / { on = 0 } on && /^\|/' "$page" | grep -qF "\`$helper" || fail "the exit-code table leaves out $helper"
 done
@@ -55,6 +57,11 @@ done
 grep -qF 'and so are `checkpoint.sh` and `index.sh ensure`' "$repo/templates/entry-point-generated.md" \
   || fail "the generated entry point does not name index.sh ensure as the orchestrator's"
 [ -z "$(get MIGRATION_TARGET)" ] || fail 'a finalized node reports a migration target'
+
+sed 's/^WORKER_CONTRACT=.*/WORKER_CONTRACT=2/' "$n/.agent/scripts/status.sh" >"$scratch/status.sh" && cp "$scratch/status.sh" "$n/.agent/scripts/status.sh"
+out=$(bash "$repo/scripts/node.sh" describe "$n")
+[ "$(get WORKER_MAY_RUN)" = 'status.sh, links.sh, comments.sh, review.sh, index.sh check, log.sh, memory.sh, learn.sh, docs.sh' ] \
+  || fail 'describe changed the commands of a revision 2 node'
 
 # Read from the node: a missing helper leaves its commands out, an older
 # status.sh reports contract 0, and a pending migration is named.
