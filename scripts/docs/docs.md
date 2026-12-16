@@ -10,6 +10,7 @@ Usage: docs.sh new --name <file> --read-when "…" [root]
        docs.sh check --name <file> [root]
        docs.sh route [root] --paths <path>... [--base <ref>]
        docs.sh route [root] --base <ref>
+       docs.sh route [root] --query "topic terms" [--paths <path>...]
 ```
 
 `root` defaults to `.` and `.md` is appended to `<file>` if missing. `new` writes `<root>/.agent/docs/<file>` and appends a row to `<root>/.agent/docs/architecture.md`, creating it with a minimal routing header if it does not already exist.
@@ -44,7 +45,11 @@ The `Sections:` value is derived from exact `## ` headings. A fence-aware scan i
 
 ## Route lookup
 
-`route` answers which routed docs a change touches. The routing table answers which doc covers a topic. `route` answers which doc cites a file. It prints one line per routed doc and cited path:
+Start with `docs.sh route --query "refund retry"`. Use a few distinctive words. The search treats each space-separated term as literal text and folds ASCII case. A match in a path, title, section heading or hook counts three times as much as a body match, once per term per file. The weights and six detailed doc results are chosen defaults. A line number points to the strongest matching line or its section heading. Read the applicable section and check the doc for constraints and gotchas.
+
+All `ANY` catalogs and matching fact paths appear outside that limit. The remaining doc names stay visible for synonyms and weaker matches. Check `docs/architecture.md` and `memory.md` when coverage is unclear. The command scans current files without needing a generated cache. It prints no fact or doc body text. As with all search results, verify the source before acting.
+
+Add `--paths` or `--base` for exact citations, independent of topic ranking. Each match prints one line per routed doc and cited path.
 
 ```
 ROUTE: docs/payments.md | touching payments | src/client.ts

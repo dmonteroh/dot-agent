@@ -18,6 +18,7 @@ Usage: docs.sh new --name <file> --read-when "…" [root]
        docs.sh check --name <file> [root]
        docs.sh route [root] --paths <path>... [--base <ref>]
        docs.sh route [root] --base <ref>
+       docs.sh route [root] --query "topic terms" [--paths <path>...]
 
 root defaults to . — new writes <root>/.agent/docs/<file> and a routing row
 in <root>/.agent/docs/architecture.md; rehook rewrites an existing doc's
@@ -26,7 +27,8 @@ sync reconciles one doc's routing entry with its header and headings, or every
 routed doc's when --name is left out.
 check records HEAD in the doc's "Checked:" stamp, after you have re-read the
 code the doc cites; links.sh reports cited paths changed since that commit.
-route prints one line per routed doc that cites a given path, stamped or not:
+--query finds topic and fact pointers, catalogs and other doc names.
+With --paths or --base, route prints one line per routed doc that cites a given path, stamped or not:
   ROUTE: <doc path> | <Read when: hook> | <cited path>
 A cited directory written with a slash matches every path under it. --paths takes the arguments up
 to the next flag, so give root first. --base adds the paths changed since the
@@ -542,12 +544,17 @@ check)
   ;;
 
 route)
+  query=""
   paths=()
   base=""
   base_given=0
   root="."
   while [ $# -gt 0 ]; do
     case "$1" in
+    --query)
+      [[ "${2-}" == *[![:space:]]* && "$2" != --* ]] \
+        || da_refuse "--query needs a topic" "Pass quoted terms such as --query refunds" || exit
+      query=$2; shift 2 ;;
     --paths)
       shift
       [ $# -gt 0 ] && case "$1" in --*) false ;; esac \
@@ -566,10 +573,94 @@ route)
     *) root="$1"; shift ;;
     esac
   done
-  [ "${#paths[@]}" -gt 0 ] || [ "$base_given" -eq 1 ] \
-    || da_refuse "route needs the paths to look up" "Pass --paths <path>... or --base <ref>" || exit
+  [ "${#paths[@]}" -gt 0 ] || [ "$base_given" -eq 1 ] || [ -n "$query" ] \
+    || da_refuse "route needs a topic or paths" "Pass --query <terms>, --paths <path>... or --base <ref>" || exit
   [ -d "$root/.agent" ] \
     || da_refuse "no .agent directory at $root/.agent" "Run from the node's project root, or pass that root before --paths" || exit
+
+  if [ -n "$query" ]; then
+    node=$(da_node_dir "$root") || exit 1
+    (
+      cd "$node" || exit 1
+      for file in docs/*.md docs/*/*.md memory/*.md; do
+        case "$file" in docs/architecture.md|docs/references/*|*/references/*) continue ;; esac
+        [ -f "$file" ] || continue
+        if [ -L "$file" ] || [ -L "${file%/*}" ] || [ -L "${file%%/*}" ] || [[ "$file" == *[[:cntrl:]]* ]]; then
+          da_refuse "unsafe discovery path: $file" "Use regular files and directories inside the node" || exit
+        fi
+        printf '%s\n' "$file"
+      done
+    ) | (cd "$node" && QUERY="$query" awk '
+      BEGIN { n = split(tolower(ENVIRON["QUERY"]), term, /[[:space:]]+/) }
+      function scan(text, weight,    i, hits) {
+        text = tolower(text)
+        for (i = 1; i <= n; i++) {
+          if (!length(term[i]) || !index(text, term[i])) continue
+          hits++
+          if (weight > best[i]) {
+            score += weight - best[i]
+            best[i] = weight
+          }
+        }
+        return hits * weight
+      }
+      {
+        file = $0
+        for (i in best) delete best[i]
+        score = peak = row = section = 0
+        hook = heading = label = ""
+        scan(file, 3)
+        while ((rc = getline line < file) > 0) {
+          row++
+          if (file ~ /^docs\// && line ~ /^<!-- Read when: .* -->$/) {
+            hook = substr(line, 17, length(line) - 20)
+            scan(hook, 3)
+            continue
+          }
+          if (line ~ /^## /) {
+            heading = substr(line, 4)
+            section = row
+          }
+          strength = scan(line, line ~ /^##? / ? 3 : 1)
+          if (strength > peak) {
+            peak = strength
+            at = section ? section : row
+            label = heading
+          }
+        }
+        close(file)
+        if (rc < 0) exit 1
+        if (file ~ /^memory\//) {
+          if (score) print "FACT: " file
+          next
+        }
+        if (hook ~ /^ANY([[:space:]]|$)/) {
+          print "CATALOG: " file " | " hook
+          next
+        }
+        names[++count] = file
+        rank[file] = score
+        detail[file] = file (peak ? ":" at : "") " | " hook (label == "" ? "" : " | " label)
+      }
+      END {
+        for (slot = 1; slot <= 6; slot++) {
+          winner = ""
+          for (j = 1; j <= count; j++)
+            if (rank[names[j]] > rank[winner]) winner = names[j]
+          if (!length(winner)) break
+          print "TOPIC: " detail[winner]
+          rank[winner] = -1
+        }
+        for (j = 1; j <= count; j++)
+          if (rank[names[j]] >= 0) other = other " " substr(names[j], 6)
+        if (length(other)) print "Other docs/ (including weaker matches):" other
+        print "Check docs/architecture.md for missing topics or unclear scope."
+      }
+    ')
+    result=("${PIPESTATUS[@]}")
+    [ "${result[0]}" = 0 ] && [ "${result[1]}" = 0 ] \
+      || da_refuse "could not search this node" "Check file access and read docs/architecture.md and memory.md directly" || exit
+  fi
 
   # The changed set is the one review.sh inspects: the diff from the merge
   # base with HEAD, plus untracked files. A deleted path stays in, because a

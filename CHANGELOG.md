@@ -4,6 +4,10 @@ Design evolution of the `.agent/` operating model. Each version captures the rea
 
 ---
 
+## V6.4 (unreleased)
+
+- `docs.sh route --query` finds relevant sections, catalogs and memory facts by topic. Add `--paths` for exact citations.
+
 ## V6.3 (2026-11-27): Compact contracts and verified checkpoints
 
 ### What changed

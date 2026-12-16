@@ -87,6 +87,20 @@ check "an unstamped doc citing the same file has no finding" \
 check "a cited file no commit touched stays quiet" \
   '! printf "%s\n" "$out" | grep -qF "cites src/other.ts"'
 
+discovery="$tmp/topic"
+mkdir -p "$discovery/.agent/docs/area" "$discovery/.agent/docs/references" "$discovery/.agent/memory"
+printf '%s\n' '<!-- Read when: processing orders -->' '# Orders' '## Retry limits' 'Idempotency matters.' >"$discovery/.agent/docs/area/orders.md"
+printf '%s\n' '<!-- Read when: ANY server work -->' '# Inventory' >"$discovery/.agent/docs/catalog.md"
+printf '%s\n' '<!-- Read when: printing labels -->' '# Shipping' >"$discovery/.agent/docs/ship.md"
+printf '%s\n' 'Idempotency reference' >"$discovery/.agent/docs/references/deep.md"
+printf '%s\n' 'Idempotency preference' >"$discovery/.agent/memory/vendor.md"
+topic=$("$DOCS" route "$discovery" --query "IDEMPOTENCY" 2>&1)
+check "topic routing points into a section and a fact without spilling bodies or references" \
+  'grep -qF "docs/area/orders.md:3 | processing orders | Retry limits" <<<"$topic" && grep -qF "memory/vendor.md" <<<"$topic" && ! grep -Eq "deep.md|preference|matters|printing labels" <<<"$topic"'
+topic=$("$DOCS" route "$discovery" --query "unknown" 2>&1)
+check "a topic miss exposes catalogs, other names and the full routing fallback" \
+  'grep -qF "docs/catalog.md | ANY server work" <<<"$topic" && grep -qF "ship.md" <<<"$topic" && grep -qF "architecture.md" <<<"$topic"'
+
 # docs.sh route names the routed docs citing a path, stamped or not, a cited
 # path in fenced code included, as the drift check reads them.
 client_routes='ROUTE: docs/legacy.md | legacy billing | src/client.ts
