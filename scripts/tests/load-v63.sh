@@ -30,7 +30,7 @@ for indexes in manual generated; do
   mknode "$n" "$indexes"
   add_entries "$n" 30
   # Lower than either fixture's output, so both carry a HOOK: line to count.
-  printf 'HOOK_MAX_BYTES=4000\n' >>"$n/.agent/scripts/status.conf"
+  printf 'HOOK_MAX_BYTES=2500\n' >>"$n/.agent/scripts/status.conf"
   [ "$indexes" = manual ] || bash "$n/.agent/scripts/index.sh" ensure --root "$n" >/dev/null 2>&1
   out="$scratch/$indexes.out"
   (cd "$n" && bash .agent/scripts/status.sh --load) >"$out"
@@ -40,8 +40,8 @@ for indexes in manual generated; do
   entry=$(first_line "$out" '^- \[')
   [ -n "$marker" ] && [ -n "$entry" ] && [ "$marker" -lt "$entry" ] \
     || fail "$indexes: the first marker (line $marker) does not precede the first log entry (line $entry)"
-  [ "$(grep '^==== ' "$out" | tail -n 1)" = '==== .agent/session-log.md, newest 25 entries ====' ] \
-    || fail "$indexes: the log tail is not the last section"
+  [ "$(grep '^==== ' "$out" | tail -n 1)" = '==== .agent/session-log.md, newest 3 entries ====' ] \
+    || fail "$indexes: the default tail must end with the three latest entries"
   [ "$(tail -n 1 "$out")" = "$(grep '^- \[' "$n/.agent/session-log.md" | tail -n 1)" ] \
     || fail "$indexes: the output does not end on the newest log entry"
 
@@ -60,8 +60,8 @@ for indexes in manual generated; do
   ! grep -q '^- \[' "$scratch/$indexes.t0" || fail "$indexes: --tail 0 printed log entries"
   [ "$(reported "$scratch/$indexes.t0")" = "$(wc -c <"$scratch/$indexes.t0" | tr -d '[:space:]')" ] \
     || fail "$indexes: --tail 0 PAYLOAD: is not the output's size"
-  (cd "$n" && bash .agent/scripts/status.sh --load --tail 3) | grep -qF '==== .agent/session-log.md, newest 3 entries ====' \
-    || fail "$indexes: --tail 3 did not print three entries"
+  (cd "$n" && bash .agent/scripts/status.sh --load --tail 25) | grep -qF '==== .agent/session-log.md, newest 25 entries ====' \
+    || fail "$indexes: --tail 25 did not print 25 entries"
   ! (cd "$n" && bash .agent/scripts/status.sh --load --tail x) 2>/dev/null || fail "$indexes: --tail x was accepted"
 done
 
@@ -140,10 +140,10 @@ done); }
 snapshot >"$scratch/before"
 (cd "$g" && bash .agent/scripts/status.sh --load) >"$scratch/fresh.out"
 snapshot | cmp -s - "$scratch/before" || fail 'a fresh-cache --load wrote under the node'
-want=$(sed -n '/^READ: /p' "$g/.agent/indexes/current.md")
+want=$(sed -n '/^READ: .*\/rules-/p' "$g/.agent/indexes/current.md")
 [ -n "$want" ] || fail 'fixture entry file lists no page'
-[ "$(sed -n '/^READ: /p' "$scratch/fresh.out")" = "$want" ] || fail 'a fresh-cache --load does not list the entry file pages'
-grep -q '^READ: .agent/indexes/gen\..*/routes-1.md$' "$scratch/fresh.out" || fail 'the page list has no routes page'
+[ "$(sed -n '/^READ: /p' "$scratch/fresh.out")" = "$want" ] || fail 'a fresh load must list only the binding rule pages'
+grep -qF 'docs.sh route --query' "$scratch/fresh.out" || fail 'a fresh load must say how to find docs'
 ! grep -qF 'is stale or missing' "$scratch/fresh.out" || fail 'a fresh cache printed the stale fallback'
 printf '# New rule\n\nStale now.\n' >"$g/.agent/rules/new.md"
 snapshot >"$scratch/before"

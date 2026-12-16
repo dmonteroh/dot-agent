@@ -11,7 +11,7 @@ LEARNED_MAX_RULES=60
 LEARNED_MAX_WORDS=2400
 DOCS_MAX_WORDS=2000
 ENTRYPOINT_MAX_WORDS=800
-TAIL_LINES=25
+TAIL_LINES=3
 PROBE_TOOLS="rg fd jq gh python3 curl tree"
 PAYLOAD_MAX_BYTES=30000
 HOOK_MAX_BYTES=10000
@@ -43,7 +43,7 @@ marker. No finding prints on pass.
 each file under a "==== <path> ====" marker, so the bootstrap is one call.
 In manual mode (indexes: manual, the default) that set is rules/learned.md,
 rules/contract.md, purpose.md, memory.md. In generated mode (indexes:
-generated) it is purpose.md and memory.md only, preceded by the index pages
+generated) it is purpose.md and memory.md only, preceded by the rule pages
 to open (index.sh check FRESH) or the canonical paths to read when the
 cache is stale. PAYLOAD: reports the exact bytes --load writes, every line
 included, against PAYLOAD_MAX_BYTES; over budget, --load prints one line
@@ -683,7 +683,6 @@ load_add contract "$contract"
 load_add learned "$learned"
 load_add purpose "$purpose"
 load_add memory "$memory"
-load_add routing "$arch"
 
 if [[ "$load_mode" == generated ]]; then
   load_files=("$purpose" "$memory")
@@ -711,12 +710,12 @@ notice_label=""
 if [[ "$load_mode" == generated ]]; then
   pages=""
   if [[ "$(bash "$indexer" check --root "$root" 2>/dev/null)" == FRESH ]]; then
-    pages=$(sed -n '/^READ: /p' "$agent/indexes/current.md" 2>/dev/null)
+    pages=$(sed -n '/^READ: .*\/rules-[0-9][0-9]*\.md$/p' "$agent/indexes/current.md" 2>/dev/null)
   fi
   if [[ -n "$pages" ]]; then
-    notice="Index pages: open every page listed here before the work. They carry the rule bodies and the routes catalog, which this output does not print. Paths are relative to the folder that holds .agent/."$'\n'"$pages"$'\n'
+    notice="Index pages: open every page listed here before the work. These are binding rules. Find docs with docs.sh route --query or docs/architecture.md. Paths start at the project root."$'\n'"$pages"$'\n'
   else
-    notice="Index cache is stale or missing, so no page is listed. Run \`bash .agent/scripts/index.sh ensure\` and open the file it prints: its READ: lines name the pages. A subagent never runs it, because it writes: as a subagent, read .agent/rules/ and .agent/docs/architecture.md directly this session."$'\n'
+    notice="Index cache is stale or missing, so no page is listed. Run \`bash .agent/scripts/index.sh ensure\` and open the file it prints: open its rules-*.md pages. A subagent never runs it, because it writes: as a subagent, read .agent/rules/ and .agent/docs/architecture.md directly this session."$'\n'
   fi
   bytes_of "$notice"
   notice_label=", index $nbytes"
@@ -827,7 +826,7 @@ prepare_load() { # $1: number of log entries
   if [[ "$load" -eq 1 ]]; then
     if [[ "$payload_total" -gt "$PAYLOAD_MAX_BYTES" ]]; then
       if [[ "$load_mode" == generated ]]; then
-        repair="--load payload is $payload_total bytes, over the $PAYLOAD_MAX_BYTES byte budget — open these two files directly this session: ${purpose#"$root"/}, ${memory#"$root"/}"
+        repair="--load payload is $payload_total bytes, over the $PAYLOAD_MAX_BYTES byte budget — open these two files directly this session: ${purpose#"$root"/}, ${memory#"$root"/}. Read the canonical rules in .agent/rules/ and route via .agent/docs/architecture.md."
       else
         repair="--load payload is $payload_total bytes, over the $PAYLOAD_MAX_BYTES byte budget — open these four files directly this session: ${learned#"$root"/}, ${contract#"$root"/}, ${purpose#"$root"/}, ${memory#"$root"/}"
       fi

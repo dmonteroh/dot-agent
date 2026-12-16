@@ -13,7 +13,7 @@
 ## Context loading
 
 - Follow the entry point once per session and reload after compaction or handoff.
-- Read matching memory and choose area docs through `docs/architecture.md` before acting. For a diff, `.agent/scripts/docs.sh route --base <ref>` lists affected docs.
+- Read matching facts and use `.agent/scripts/docs.sh route --query "task terms"` for each new area. Check applicable catalogs and use `docs/architecture.md` for gaps. For a diff, `.agent/scripts/docs.sh route --base <ref>` lists affected docs.
 - Search project context before asking about an unknown. Check Git history before repeating work marked complete.
 
 ## Evidence and sources
@@ -36,7 +36,7 @@
 ## Continuity contract
 
 - Checkpoint changed work with the entry point's flags. Read-only turns need no entry. Resolve blockers and follow the node's policy for advisories.
-- Workers write lessons through the node's writers. The orchestrator owns the log, configured checks, checkpoint, and index refresh. Use `absorb.sh` for separate worker checkouts.
+- Workers run focused tests and write only lessons through the node’s writers. The orchestrator handles flags, logging, configured checks, checkpoint, index refresh and `absorb.sh` for worker copies.
 - Run `.agent/scripts/memory.sh lookup --query "..."` before a durable write. Cite the existing source when it already holds the information.
 - Use `memory.sh new` or `supersede` for current facts, preferences, blockers, and external references absent from canonical sources.
 - Update the owning doc for verified system knowledge. Use `docs.sh sync` for routing and `docs.sh catalog` for reusable blocks.
@@ -57,6 +57,7 @@
 
 ## Quality bar
 
+- Check that discovery reached the relevant facts, catalogs and docs. Review worker evidence and account for any lessons before discarding a checkout.
 - Preserve names, values, commands, paths, and gotchas when restructuring knowledge.
 - Keep detailed reference material linked from its area doc, outside the always-loaded set.
 - Write soft-wrapped Markdown, with one line per paragraph, bullet, or step.

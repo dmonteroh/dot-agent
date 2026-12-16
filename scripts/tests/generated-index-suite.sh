@@ -1627,9 +1627,9 @@ grep -q '^BUILT$' "$WORK/rs67.cold.err" \
 
 "$rs67/.agent/scripts/status.sh" --load "$rs67" >"$WORK/rs67.load.out" 2>&1
 grep -qF "Index pages: open every page listed here before the work." "$WORK/rs67.load.out" \
-  && [ "$(grep '^READ: ' "$WORK/rs67.load.out")" = "$(grep '^READ: ' "$rs67/.agent/indexes/current.md")" ] \
-  && pass "read set: --load lists the index entry file's pages in generated mode" \
-  || fail "read set: --load lists the index entry file's pages in generated mode"
+  && [ "$(grep '^READ: ' "$WORK/rs67.load.out")" = "$(grep '^READ: .*/rules-' "$rs67/.agent/indexes/current.md")" ] \
+  && pass "read set: --load lists the index entry file's rule pages in generated mode" \
+  || fail "read set: --load lists the index entry file's rule pages in generated mode"
 grep -qF '==== .agent/purpose.md ====' "$WORK/rs67.load.out" \
   && pass "read set: --load prints purpose.md under a marker in generated mode" \
   || fail "read set: --load prints purpose.md under a marker in generated mode"
@@ -1722,7 +1722,7 @@ grep -qF "Do not open this file with a tool when its content is already present 
 grep -qF "compaction" "$tplgen67" || missing67="$missing67 compaction-rerun"
 grep -qF "branch switch" "$tplgen67" || missing67="$missing67 branch-switch-rerun"
 grep -qF "opened only to edit it, to check its provenance, or to resolve a concrete uncertainty" "$tplgen67" || missing67="$missing67 rule-source"
-grep -qF "the catalog, read whole" "$tplgen67" || missing67="$missing67 routes-catalog"
+grep -qF "docs.sh route --query" "$tplgen67" || missing67="$missing67 topic-routing"
 grep -qF "read \`.agent/rules/\` and \`.agent/docs/architecture.md\` directly and carry on" "$tplgen67" || missing67="$missing67 fallback"
 [ -z "$missing67" ] && pass "template: the generated entry point carries its timing, routing, and fallback phrases" || fail "template: the generated entry point carries its timing, routing, and fallback phrases (missing:$missing67)"
 
