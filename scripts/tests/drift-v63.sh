@@ -101,6 +101,16 @@ topic=$("$DOCS" route "$discovery" --query "unknown" 2>&1)
 check "a topic miss exposes catalogs, other names and the full routing fallback" \
   'grep -qF "docs/catalog.md | ANY server work" <<<"$topic" && grep -qF "ship.md" <<<"$topic" && grep -qF "architecture.md" <<<"$topic"'
 
+printf '%s\n' '~~~' '<!-- Read when: example -->' '## Example' '~~~' >>"$discovery/.agent/docs/catalog.md"
+topic=$("$DOCS" route "$discovery" --query "unrelated" 2>&1)
+check "a fenced example cannot replace a catalog hook" 'grep -qF "CATALOG: docs/catalog.md | ANY server work" <<<"$topic"'
+for number in {1..120}; do
+  printf '%s\n' '## Retry' >"$discovery/.agent/docs/another-long-document-name-$number.md"
+done
+topic=$("$DOCS" route "$discovery" --query "retry" 2>&1)
+check "a large overview directs the reader to omitted names within the discovery budget" \
+  '[ "${#topic}" -le 4000 ] && grep -qF "omitted" <<<"$topic" && grep -qF "architecture.md" <<<"$topic"'
+
 # docs.sh route names the routed docs citing a path, stamped or not, a cited
 # path in fenced code included, as the drift check reads them.
 client_routes='ROUTE: docs/legacy.md | legacy billing | src/client.ts

@@ -591,7 +591,15 @@ route)
         printf '%s\n' "$file"
       done
     ) | (cd "$node" && QUERY="$query" awk '
-      BEGIN { n = split(tolower(ENVIRON["QUERY"]), term, /[[:space:]]+/) }
+      BEGIN {
+        n = split(tolower(ENVIRON["QUERY"]), term, /[[:space:]]+/)
+        remaining = 4000 - 250
+      }
+      function offer(text, kind) {
+        if (length(text) + 1 > remaining) { omitted[kind]++; return }
+        remaining -= length(text) + 1
+        print text
+      }
       function scan(text, weight,    i, hits) {
         text = tolower(text)
         for (i = 1; i <= n; i++) {
@@ -608,11 +616,25 @@ route)
         file = $0
         for (i in best) delete best[i]
         score = peak = row = section = 0
-        hook = heading = label = ""
+        hook = heading = label = fence = ""
         scan(file, 3)
         while ((rc = getline line < file) > 0) {
           row++
-          if (file ~ /^docs\// && line ~ /^<!-- Read when: .* -->$/) {
+          if (fence != "") {
+            scan(line, 1)
+            if (match(line, /^ *(`+|~+)[ \t]*$/)) {
+              marker = line
+              gsub(/[ \t]/, "", marker)
+              if (index(marker, fence) == 1) fence = ""
+            }
+            continue
+          }
+          if (match(line, /^ *(```+|~~~+)/)) {
+            fence = substr(line, 1, RLENGTH)
+            sub(/^ */, "", fence)
+            continue
+          }
+          if (file ~ /^docs\// && row <= 5 && hook == "" && line ~ /^<!-- Read when: .* -->$/) {
             hook = substr(line, 17, length(line) - 20)
             scan(hook, 3)
             continue
@@ -631,11 +653,11 @@ route)
         close(file)
         if (rc < 0) exit 1
         if (file ~ /^memory\//) {
-          if (score) print "FACT: " file
+          if (score) facts[++nf] = file
           next
         }
         if (hook ~ /^ANY([[:space:]]|$)/) {
-          print "CATALOG: " file " | " hook
+          offer("CATALOG: " file " | " hook, "catalogs")
           next
         }
         names[++count] = file
@@ -648,13 +670,22 @@ route)
           for (j = 1; j <= count; j++)
             if (rank[names[j]] > rank[winner]) winner = names[j]
           if (!length(winner)) break
-          print "TOPIC: " detail[winner]
+          offer("TOPIC: " detail[winner], "topics")
           rank[winner] = -1
         }
-        for (j = 1; j <= count; j++)
-          if (rank[names[j]] >= 0) other = other " " substr(names[j], 6)
-        if (length(other)) print "Other docs/ (including weaker matches):" other
-        print "Check docs/architecture.md for missing topics or unclear scope."
+        for (j = 1; j <= nf; j++) offer("FACT: " facts[j], "facts")
+        other = "Other docs/ (including weaker matches):"
+        for (j = 1; j <= count; j++) {
+          if (rank[names[j]] < 0) continue
+          name = substr(names[j], 6)
+          if (length(other) + length(name) + 2 <= remaining) {
+            other = other " " name
+            shown++
+          } else omitted["names"]++
+        }
+        if (shown) print other
+        for (kind in omitted) printf "%d %s omitted. ", omitted[kind], kind
+        print "Check docs/architecture.md and memory.md for gaps. Retry --query with narrower terms or use --paths."
       }
     ')
     result=("${PIPESTATUS[@]}")
