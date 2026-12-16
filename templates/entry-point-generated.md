@@ -7,7 +7,7 @@
 
 1. Run `bash .agent/scripts/status.sh --load` once. Reuse a `dot-agent session-start hook` block containing this output. A pointer alone means run the call. Read the output here, without reopening files. Resolve REPAIR:/INDEX: before relying on affected context. GROOM: follows checkpoint policy.
 2. Open all listed `rules-*.md` pages relative to the project root. They are binding. A rule’s source is opened only to edit it, to check its provenance, or to resolve a concrete uncertainty. Follow the fallback printed for a stale cache. If rebuilding fails or is unavailable, read `.agent/rules/` and `.agent/docs/architecture.md` directly and carry on.
-3. Read matching memory facts. Find area docs with `bash .agent/scripts/docs.sh route --query "task terms"`, adding `--paths` for known files. Read applicable catalogs, sections and gotchas. Check `.agent/docs/architecture.md` for gaps or unclear matches. Repeat discovery when the task changes area.
+3. Read matching memory facts. Find area docs with `bash .agent/scripts/docs.sh route --query "task terms"`, adding `--paths` for known files. Open the relevant sources directly, including applicable catalogs and gotchas. Skip `.agent/docs/architecture.md` when the results cover the task. Use it for gaps or unclear matches. Repeat discovery when the task changes area.
 
 After a context compaction, a handoff or a branch switch, rerun these steps with fresh output. A summary cannot replace them.
 

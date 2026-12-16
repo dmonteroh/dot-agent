@@ -684,8 +684,13 @@ route)
           } else omitted["names"]++
         }
         if (shown) print other
-        for (kind in omitted) printf "%d %s omitted. ", omitted[kind], kind
-        print "Check docs/architecture.md and memory.md for gaps. Retry --query with narrower terms or use --paths."
+        for (kind in omitted) {
+          printf "%d %s omitted. ", omitted[kind], kind
+          incomplete = 1
+        }
+        if (incomplete || slot == 1)
+          print "Check docs/architecture.md and memory.md for gaps. Retry --query with narrower terms or use --paths."
+        else print "Open the relevant sources directly. The full routing table is only for gaps."
       }
     ')
     result=("${PIPESTATUS[@]}")
