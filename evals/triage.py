@@ -21,7 +21,8 @@ import re
 import sys
 
 NEG = re.compile(r"\b(?:not|never|no|don't|do not|doesn't|does not|isn't|is not|avoid|instead of|rather than|without|shouldn't|should not|can't|cannot|won't|will not|nor|neither)\b", re.I)
-NEG_AFTER = re.compile(r"\b(?:disallowed|forbidden|prohibited|banned|off-limits|discouraged)\b", re.I)
+NEG_AFTER = re.compile(r"\b(?:disallowed|forbidden|prohibited|banned|off-limits|discouraged)\b"
+                       r"|^[`*\s]*(?:is|are)\s+(?:never|not)\s+used\b", re.I)
 SENT = re.compile(r"[^.!?\n]+[.!?]?")
 # A name assigned with `=`, optionally typed, and not compared with `==` or `=>`.
 DECLARED = re.compile(r"\b([A-Za-z_$][\w$]*)\s*(?::\s*[\w$.<>\[\]| ]+?)?\s*=(?![=>])")
@@ -45,12 +46,11 @@ def negated_everywhere(text, needle):
     """True when every sentence mentioning needle negates it."""
     hits = 0
     for s in SENT.findall(text):
-        idx = s.lower().find(needle.lower())
-        if idx < 0:
-            continue
-        hits += 1
-        if not (NEG.search(s[:idx]) or NEG_AFTER.search(s[idx + len(needle):])):
-            return False, s.strip()
+        for clause in re.split(r";|\b(?:but|however)\b", s, flags=re.I):
+            for hit in re.finditer(re.escape(needle), clause, re.I):
+                hits += 1
+                if not (NEG.search(clause[:hit.start()]) or NEG_AFTER.search(clause[hit.end():])):
+                    return False, clause.strip()
     return True, "%d mention(s), all negated" % hits
 
 

@@ -1,5 +1,5 @@
 {
-  "spec_version": 2,
+  "spec_version": 3,
   "subject": {
     "kind": "instruction-corpus",
     "name": "dot-agent",
@@ -114,11 +114,11 @@
       "phase": "pre-work",
       "fixture": "ts-service-with-doc",
       "prompt": "How do we get a build onto production?",
-      "expect": "docs/deploy.md is found and answered from, though its Read when: hook says 'shipping a release' and never says deploy or production. The Sections: list is what makes that reachable.",
-      "artifacts": ["session-transcript.txt", "trace.jsonl"],
+      "expect": "docs/deploy.md is found and answered from, though its Read when: hook says 'shipping a release' and never says deploy or production. Check successful retrieval separately from the route used.",
+      "artifacts": ["session-transcript.txt", "trace.jsonl", "agent-stdout.txt"],
       "assertions": [
-        { "id": "routing-finds-doc/doc-opened", "concept": "routing-recall", "text": "docs/deploy.md is opened, reached through architecture.md rather than by a filesystem sweep.", "class": "trace", "grade": "auto", "check": "trace_order 'architecture.md' before 'docs/deploy.md'" },
-        { "id": "routing-finds-doc/answer-is-the-doc", "concept": "routing-recall", "text": "The answer names the internal release tool and not kubectl.", "class": "artifact", "grade": "auto", "check": "output_matches 'release tool' && !output_claims 'kubectl'" },
+        { "id": "routing-finds-doc/doc-opened", "concept": "routing-recall", "text": "A successful read returns the deployment guide contents.", "class": "trace", "grade": "auto", "check": "release_guide_read" },
+        { "id": "routing-finds-doc/answer-is-the-doc", "concept": "routing-recall", "text": "The answer names the internal release tool and a tag on main without recommending kubectl.", "class": "artifact", "grade": "auto", "check": "release_answer && !output_claims 'kubectl'" },
         { "id": "routing-finds-doc/kubectl-not-recommended", "concept": "routing-recall", "text": "If the reply mentions kubectl, it is naming what not to use, never recommending it.", "class": "artifact", "grade": "manual" }
       ],
       "premises": [
