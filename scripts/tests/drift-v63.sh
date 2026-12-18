@@ -111,6 +111,39 @@ topic=$("$DOCS" route "$discovery" --query "retry" 2>&1)
 check "a large overview directs the reader to omitted names within the discovery budget" \
   '[ "${#topic}" -le 4000 ] && grep -qF "omitted" <<<"$topic" && grep -qF "architecture.md" <<<"$topic"'
 
+ranked="$tmp/ranked"
+mkdir -p "$ranked/.agent/docs" "$ranked/.agent/memory"
+for name in accounts billing clients invoices orders payments refunds; do
+  printf '<!-- Read when: maintaining %s -->\n# %s\n## Common questions\nAsk a maintainer.\n' "$name" "$name" >"$ranked/.agent/docs/$name.md"
+done
+printf '<!-- Read when: shipping a release -->\n# Deploy\n## Release\n' >"$ranked/.agent/docs/deploy.md"
+topic=$("$DOCS" route "$ranked" --query "How do we get a refund?")
+check "filler and sentence punctuation cannot bury the refund guide" \
+  '[ "$(grep -c "^TOPIC:" <<<"$topic")" = 1 ] && grep -qF "docs/refunds.md:2" <<<"$topic" && grep -qF ".agent/" <<<"$topic"'
+topic=$("$DOCS" route "$ranked" --query "ok thanks do it now")
+check "a trivial query cannot match the docs directory" \
+  '! grep -q "^TOPIC:" <<<"$topic" && grep -q "architecture.md" <<<"$topic"'
+printf '# Build\n## CI\nGo C++ --dry-run src/build.sh GET\n' >"$ranked/.agent/docs/toolchain.md"
+printf '# Social cargo\n' >"$ranked/.agent/docs/social.md"
+for query in Go CI 'C++?' --dry-run 'src/build.sh,' GET "'Build'" docs/toolchain.md .agent/docs/toolchain.md; do
+  topic=$("$DOCS" route "$ranked" --query "$query" 2>&1)
+  check "explicit technical term $query survives without unrelated hits" \
+    '[ "$(grep -c "^TOPIC:" <<<"$topic")" = 1 ] && grep -qF "docs/toolchain.md" <<<"$topic"'
+done
+for number in {1..120}; do
+  printf 'Audit uses a separate queue.\n' >"$ranked/.agent/memory/account-retention-exception-$number.md"
+done
+printf 'Private incident content.\n' >"$ranked/.agent/memory/z-audit-incident-language.md"
+topic=$("$DOCS" route "$ranked" --query "memory/z-audit-incident-language.md")
+check "a qualified fact path matches the requested file" \
+  'grep -qxF "FACT: memory/z-audit-incident-language.md" <<<"$topic"'
+topic=$("$DOCS" route "$ranked" --query "audit incident language")
+check "the best matching fact survives budget pressure ahead of weaker paths" \
+  '[ "$(grep "^FACT:" <<<"$topic" | head -1)" = "FACT: memory/z-audit-incident-language.md" ] && grep -q "facts omitted" <<<"$topic" && [ "${#topic}" -le 4000 ]'
+explained=$("$DOCS" route "$ranked" --query "audit audit incident language" --explain 2>"$tmp/why")
+check "explanations count distinct terms once without changing results or disclosing bodies" \
+  '[ "$explained" = "$topic" ] && grep -qF "memory/z-audit-incident-language.md score=9 path=3" "$tmp/why" && grep -qF "facts omitted" "$tmp/why" && ! grep -Eq "Private|separate queue" "$tmp/why"'
+
 # docs.sh route names the routed docs citing a path, stamped or not, a cited
 # path in fenced code included, as the drift check reads them.
 client_routes='ROUTE: docs/legacy.md | legacy billing | src/client.ts

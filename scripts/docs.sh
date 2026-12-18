@@ -18,7 +18,7 @@ Usage: docs.sh new --name <file> --read-when "…" [root]
        docs.sh check --name <file> [root]
        docs.sh route [root] --paths <path>... [--base <ref>]
        docs.sh route [root] --base <ref>
-       docs.sh route [root] --query "topic terms" [--paths <path>...]
+       docs.sh route [root] --query "topic terms" [--explain] [--paths <path>...]
 
 root defaults to . — new writes <root>/.agent/docs/<file> and a routing row
 in <root>/.agent/docs/architecture.md; rehook rewrites an existing doc's
@@ -28,6 +28,7 @@ routed doc's when --name is left out.
 check records HEAD in the doc's "Checked:" stamp, after you have re-read the
 code the doc cites; links.sh reports cited paths changed since that commit.
 --query finds topic and fact pointers, catalogs and other doc names.
+--explain reports matching fields, scores and omissions on stderr.
 With --paths or --base, route prints one line per routed doc that cites a given path, stamped or not:
   ROUTE: <doc path> | <Read when: hook> | <cited path>
 A cited directory written with a slash matches every path under it. --paths takes the arguments up
@@ -545,6 +546,7 @@ check)
 
 route)
   query=""
+  explain=0
   paths=()
   base=""
   base_given=0
@@ -552,9 +554,10 @@ route)
   while [ $# -gt 0 ]; do
     case "$1" in
     --query)
-      [[ "${2-}" == *[![:space:]]* && "$2" != --* ]] \
+      [[ "${2-}" == *[![:space:]]* ]] && case "$2" in --paths|--base|--query|--explain|--help) false ;; esac \
         || da_refuse "--query needs a topic" "Pass quoted terms such as --query refunds" || exit
       query=$2; shift 2 ;;
+    --explain) explain=1; shift ;;
     --paths)
       shift
       [ $# -gt 0 ] && case "$1" in --*) false ;; esac \
@@ -573,6 +576,8 @@ route)
     *) root="$1"; shift ;;
     esac
   done
+  [ "$explain" = 0 ] || [ -n "$query" ] \
+    || da_refuse "--explain needs a topic" "Pass --query with the topic to explain" || exit
   [ "${#paths[@]}" -gt 0 ] || [ "$base_given" -eq 1 ] || [ -n "$query" ] \
     || da_refuse "route needs a topic or paths" "Pass --query <terms>, --paths <path>... or --base <ref>" || exit
   [ -d "$root/.agent" ] \
@@ -590,24 +595,42 @@ route)
         fi
         printf '%s\n' "$file"
       done
-    ) | (cd "$node" && QUERY="$query" awk '
+    ) | (cd "$node" && QUERY="$query" awk -v explain="$explain" '
       BEGIN {
-        n = split(tolower(ENVIRON["QUERY"]), term, /[[:space:]]+/)
+        filler = " a an the and or how what when why where which who do does did we i you my our is it to on of in for from at can could would should please get me ok okay thanks now "
+        words = split(ENVIRON["QUERY"], raw, /[[:space:]]+/)
+        for (i = 1; i <= words; i++) {
+          t = raw[i]
+          sub(/^[("\047`[]+/, "", t)
+          sub(/[])"\047`?!,;:.]+$/, "", t)
+          if (t != "GET" && index(filler, " " tolower(t) " ")) continue
+          t = tolower(t)
+          sub(/^[.]agent\//, "", t)
+          if (!length(t) || seen[t]++) continue
+          term[++n] = t
+          if (length(t) <= 2 && t ~ /^[a-z0-9]+$/)
+            boundary[n] = "(^|[^a-z0-9_])" t "([^a-z0-9_]|$)"
+        }
         remaining = 4000 - 250
+        offer("Paths relative to .agent/", "header")
+        if (explain) print "Distinct search terms: " n+0 >> "/dev/stderr"
       }
-      function offer(text, kind) {
+      function offer(text, kind, key) {
         if (length(text) + 1 > remaining) { omitted[kind]++; return }
         remaining -= length(text) + 1
         print text
+        if (explain && key != "") print key, why[key] >> "/dev/stderr"
       }
-      function scan(text, weight,    i, hits) {
+      function scan(text, weight, field,    i, hits, candidate) {
         text = tolower(text)
         for (i = 1; i <= n; i++) {
-          if (!length(term[i]) || !index(text, term[i])) continue
+          candidate = (field == "path" && term[i] ~ /^(docs|memory)\//) ? tolower(file) : text
+          if (!index(candidate, term[i]) || (boundary[i] && candidate !~ boundary[i])) continue
           hits++
           if (weight > best[i]) {
             score += weight - best[i]
             best[i] = weight
+            source[i] = field
           }
         }
         return hits * weight
@@ -617,11 +640,11 @@ route)
         for (i in best) delete best[i]
         score = peak = row = section = 0
         hook = heading = label = fence = ""
-        scan(file, 3)
+        scan(substr(file, index(file, "/")+1), 3, "path")
         while ((rc = getline line < file) > 0) {
           row++
           if (fence != "") {
-            scan(line, 1)
+            scan(line, 1, "body")
             if (match(line, /^ *(`+|~+)[ \t]*$/)) {
               marker = line
               gsub(/[ \t]/, "", marker)
@@ -636,14 +659,14 @@ route)
           }
           if (file ~ /^docs\// && row <= 5 && hook == "" && line ~ /^<!-- Read when: .* -->$/) {
             hook = substr(line, 17, length(line) - 20)
-            scan(hook, 3)
+            scan(hook, 3, "hook")
             continue
           }
           if (line ~ /^## /) {
             heading = substr(line, 4)
             section = row
           }
-          strength = scan(line, line ~ /^##? / ? 3 : 1)
+          strength = line ~ /^##? / ? scan(line, 3, "heading") : scan(line, 1, "body")
           if (strength > peak) {
             peak = strength
             at = section ? section : row
@@ -652,12 +675,17 @@ route)
         }
         close(file)
         if (rc < 0) exit 1
+        if (explain) {
+          fields["path"] = fields["hook"] = fields["heading"] = fields["body"] = 0
+          for (i in best) fields[source[i]]++
+          why[file] = "score=" score " path=" fields["path"] " hook=" fields["hook"] " heading=" fields["heading"] " body=" fields["body"]
+        }
         if (file ~ /^memory\//) {
-          if (score) facts[++nf] = file
+          if (score) facts[score, ++nf[score]] = file
           next
         }
         if (hook ~ /^ANY([[:space:]]|$)/) {
-          offer("CATALOG: " file " | " hook, "catalogs")
+          offer("CATALOG: " file " | " hook, "catalogs", file)
           next
         }
         names[++count] = file
@@ -670,10 +698,14 @@ route)
           for (j = 1; j <= count; j++)
             if (rank[names[j]] > rank[winner]) winner = names[j]
           if (!length(winner)) break
-          offer("TOPIC: " detail[winner], "topics")
+          offer("TOPIC: " detail[winner], "topics", winner)
           rank[winner] = -1
         }
-        for (j = 1; j <= nf; j++) offer("FACT: " facts[j], "facts")
+        for (s = 3*n; s > 0; s--)
+          for (j = 1; j <= nf[s]; j++) {
+            fact = facts[s,j]
+            offer("FACT: " fact, "facts", fact)
+          }
         other = "Other docs/ (including weaker matches):"
         for (j = 1; j <= count; j++) {
           if (rank[names[j]] < 0) continue
@@ -686,6 +718,7 @@ route)
         if (shown) print other
         for (kind in omitted) {
           printf "%d %s omitted. ", omitted[kind], kind
+          if (explain) print omitted[kind], kind, "omitted" >> "/dev/stderr"
           incomplete = 1
         }
         if (incomplete || slot == 1)

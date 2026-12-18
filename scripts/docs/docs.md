@@ -10,7 +10,7 @@ Usage: docs.sh new --name <file> --read-when "…" [root]
        docs.sh check --name <file> [root]
        docs.sh route [root] --paths <path>... [--base <ref>]
        docs.sh route [root] --base <ref>
-       docs.sh route [root] --query "topic terms" [--paths <path>...]
+       docs.sh route [root] --query "topic terms" [--explain] [--paths <path>...]
 ```
 
 `root` defaults to `.` and `.md` is appended to `<file>` if missing. `new` writes `<root>/.agent/docs/<file>` and appends a row to `<root>/.agent/docs/architecture.md`, creating it with a minimal routing header if it does not already exist.
@@ -45,7 +45,11 @@ The `Sections:` value is derived from exact `## ` headings. A fence-aware scan i
 
 ## Route lookup
 
-Start with `docs.sh route --query "refund retry"`. Use a few distinctive words. The search treats each space-separated term as literal text and folds ASCII case. A match in a path, title, section heading or hook counts three times as much as a body match, once per term per file. The weights and six detailed doc results are chosen defaults. A line number points to the strongest matching line or its section heading. Read the applicable section and check the doc for constraints and gotchas.
+Start with `docs.sh route --query "refund retry"`. Use a few distinctive words. Search folds ASCII case, trims sentence punctuation and ignores repeated terms and common English filler. One or two ASCII letters or digits need word boundaries, so `Go` misses `cargo`. Other terms match literally within text, including `C++`, flags and paths. The shared directory prefix is excluded from filename scoring. A query with only filler still lists catalogs and the fallback. If users consistently use a different term, add it to the relevant hook with `rehook`.
+
+A match in a path, title, section heading or hook counts three times as much as a body match, once per term per file. The weights and six detailed doc results are chosen defaults. Docs and facts each rank by descending score, with ties in file scan order. A line number points to the strongest matching line or its section heading. Read the applicable section and check the doc for constraints and gotchas.
+
+Add `--explain` to see the distinct term count, score and matched field counts for each displayed catalog, topic and fact on stderr. Each term counts in its first strongest field. Omission counts appear there too. The diagnostic prints no query text or source bodies and leaves stdout unchanged.
 
 The overview allows 4,000 bytes, reserving 250 for omission counts and fallback instructions. Both are chosen defaults. It prioritizes `ANY` catalogs, then detailed topics, matching fact paths and other doc names. A fenced example is searchable body text and cannot supply a heading or replace a hook. Exact path results have their own output outside the overview. A miss or omission includes fallback instructions. Open the relevant sources directly when the results cover the task. Consult `docs/architecture.md` and `memory.md` for gaps or omitted catalogs. The command scans current files without needing a generated cache. It prints no fact or doc body text. As with all search results, verify the source before acting.
 
