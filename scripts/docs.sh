@@ -684,6 +684,7 @@ route)
           if (score) facts[score, ++nf[score]] = file
           next
         }
+        have_docs = 1
         if (hook ~ /^ANY([[:space:]]|$)/) {
           offer("CATALOG: " file " | " hook, "catalogs", file)
           next
@@ -705,6 +706,7 @@ route)
           for (j = 1; j <= nf[s]; j++) {
             fact = facts[s,j]
             offer("FACT: " fact, "facts", fact)
+            have_match = 1
           }
         other = "Other docs/ (including weaker matches):"
         for (j = 1; j <= count; j++) {
@@ -721,7 +723,11 @@ route)
           if (explain) print omitted[kind], kind, "omitted" >> "/dev/stderr"
           incomplete = 1
         }
-        if (incomplete || slot == 1)
+        if (!have_docs && have_match && !incomplete)
+          print "Open the matching facts directly."
+        else if (!have_docs)
+          print "No area docs. Check memory.md for gaps or retry --query with narrower terms."
+        else if (incomplete || slot == 1)
           print "Check docs/architecture.md and memory.md for gaps. Retry --query with narrower terms or use --paths."
         else print "Open the relevant sources directly. The full routing table is only for gaps."
       }

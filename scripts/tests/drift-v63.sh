@@ -113,6 +113,13 @@ check "a large overview directs the reader to omitted names within the discovery
 
 ranked="$tmp/ranked"
 mkdir -p "$ranked/.agent/docs" "$ranked/.agent/memory"
+printf 'Use Finnish.\n' >"$ranked/.agent/memory/incident-language.md"
+topic=$("$DOCS" route "$ranked" --query "incident language")
+check "a fact-only project opens the fact without suggesting a missing routing table" \
+  'grep -qF "FACT: memory/incident-language.md" <<<"$topic" && ! grep -q "architecture.md" <<<"$topic"'
+topic=$("$DOCS" route "$ranked" --query "unknown")
+check "a project without area docs falls back to memory on a miss" \
+  'grep -qF "memory.md" <<<"$topic" && ! grep -q "architecture.md" <<<"$topic"'
 for name in accounts billing clients invoices orders payments refunds; do
   printf '<!-- Read when: maintaining %s -->\n# %s\n## Common questions\nAsk a maintainer.\n' "$name" "$name" >"$ranked/.agent/docs/$name.md"
 done

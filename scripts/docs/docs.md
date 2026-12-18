@@ -51,6 +51,8 @@ A match in a path, title, section heading or hook counts three times as much as 
 
 Add `--explain` to see the distinct term count, score and matched field counts for each displayed catalog, topic and fact on stderr. Each term counts in its first strongest field. Omission counts appear there too. The diagnostic prints no query text or source bodies and leaves stdout unchanged.
 
+A project without area docs can still have memory facts. Open the matching facts directly. On a miss or omission in that project, check `memory.md`. A routing table may not exist yet.
+
 The overview allows 4,000 bytes, reserving 250 for omission counts and fallback instructions. Both are chosen defaults. It prioritizes `ANY` catalogs, then detailed topics, matching fact paths and other doc names. A fenced example is searchable body text and cannot supply a heading or replace a hook. Exact path results have their own output outside the overview. A miss or omission includes fallback instructions. Open the relevant sources directly when the results cover the task. Consult `docs/architecture.md` and `memory.md` for gaps or omitted catalogs. The command scans current files without needing a generated cache. It prints no fact or doc body text. As with all search results, verify the source before acting.
 
 Add `--paths` or `--base` for exact citations, independent of topic ranking. Each match prints one line per routed doc and cited path.
