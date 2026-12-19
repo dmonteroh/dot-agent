@@ -1042,7 +1042,7 @@ grep -q '^- rule ' "$r61zero/.agent/migration-inventory.md" \
   && fail "zero-bullet rules/learned.md: the inventory carries no rule line" \
   || pass "zero-bullet rules/learned.md: the inventory carries no rule line"
 
-sed -n '1,/^case "\$cmd" in/p' "$NODE" | sed '$d' >"$WORK/node-funcs.sh"
+sed -n '1,/^case "\$cmd" in/p' "$NODE" | sed -e '$d' -e '/^\. "\$selfdir\/runtime\.sh"/d' >"$WORK/node-funcs.sh"
 
 r61mintdir="$WORK/r61-mint-retry"
 mkdir -p "$r61mintdir"

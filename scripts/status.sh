@@ -276,7 +276,11 @@ done
 [[ -s "$memory" || "$unmade" == *memory.md* ]] || finding block CANONICAL_MEMORY_MISSING memory.md "missing/empty" "REPAIR: memory.md missing/empty"
 [[ -s "$log" || "$unmade" == *session-log.md* ]] || finding block CANONICAL_LOG_MISSING session-log.md "missing/empty" "REPAIR: session-log.md missing/empty"
 [[ -s "$contract" ]] || finding block CANONICAL_CONTRACT_MISSING rules/contract.md "missing/empty — restore it, the entry point loads it every session" "REPAIR: rules/contract.md missing/empty — restore it, the entry point loads it every session"
-if ! learned_dir_active && [[ ! -s "$learned" ]]; then
+# Git carries neither an empty record directory nor the generated aggregate, so
+# a clone of a generated node with no learned rule has neither. A clone with
+# the directory has lost records.
+if ! learned_dir_active && [[ ! -s "$learned" ]] \
+  && ! { [[ "$indexes" == generated && ! -e "$learned_dir" && ! -e "$learned" ]] && grep -m1 '^  mode:' "$purpose" 2>/dev/null | grep -q 'mode:[[:space:]]*track-'; }; then
   finding block CANONICAL_LEARNED_MISSING rules/learned/ "missing/empty — restore the records, or rules/learned.md on a node that keeps no record directory; the entry point loads them every session" "REPAIR: rules/learned/ missing/empty — restore the records, or rules/learned.md on a node that keeps no record directory; the entry point loads them every session"
 fi
 if ! head -n 10 "$purpose" 2>/dev/null | grep -qF "dot-agent:"; then

@@ -157,7 +157,7 @@ if [ "$summary_words" -gt "$SUMMARY_MAX_WORDS" ]; then
 fi
 
 log="$root/.agent/session-log.md"
-if [ ! -f "$log" ] && ! da_private_unmade "$root/.agent" session-log.md; then
+if [ ! -f "$log" ] && ! da_private_unmade "$root/.agent" session-log.md && [ ! -f "$log" ]; then
   refuse "$log does not exist, and log.sh writes only to an initialized node" 'Pass the folder that holds .agent/ as the last argument'
 fi
 

@@ -46,18 +46,36 @@ install_node_scripts() {
 # clone could not run its own bootstrap. The line goes right after .agent/*, so
 # a later project line that ignores the scripts still wins.
 share_node_scripts() { # $1 root, $2 mode
-  local gitignore="$1/.gitignore" temp
+  local gitignore="$1/.gitignore" temp still rc
   [ "$2" = track-shared ] && [ -f "$gitignore" ] || return 0
   [ "$(cd "$1" && pwd -P)" != "$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)" ] || return 0
-  grep -qxF '.agent/*' "$gitignore" && ! grep -qxF '!.agent/scripts/' "$gitignore" || return 0
   temp="$gitignore.update.$$"
-  if ! awk '{ print } $0 == ".agent/*" && !done { print "!.agent/scripts/"; done = 1 }' "$gitignore" >"$temp" \
-    || ! cat "$temp" >"$gitignore"; then
+  # Exit 3: the line is there, or no line hides the node. Git ignores a
+  # carriage return and trailing spaces, so this does too.
+  awk '
+    { line[NR] = $0; plain = $0; sub(/[ \t\r]+$/, "", plain); sub(/^!\//, "!", plain); sub(/^\//, "", plain) }
+    plain == ".agent/*" { at = NR }
+    plain == "!.agent/scripts/" || plain == "!.agent/scripts" { done = 1 }
+    END {
+      if (done || !at) exit 3
+      for (i = 1; i <= NR; i++) {
+        print line[i]
+        if (i == at) print "!.agent/scripts/" (line[i] ~ /\r$/ ? "\r" : "")
+      }
+    }
+  ' "$gitignore" >"$temp"
+  rc=$?
+  [ "$rc" -ne 3 ] || { rm -f "$temp"; return 0; }
+  if [ "$rc" -ne 0 ] || ! cat "$temp" >"$gitignore"; then
     rm -f "$temp"
     echo "node.sh: could not add !.agent/scripts/ to $gitignore. Check that it is writable, then run this call again" >&2
     return 1
   fi
   rm -f "$temp"
+  if still=$(git -C "$1" check-ignore -v --no-index .agent/scripts/status.sh 2>/dev/null) && case "$still" in *:!*) false ;; esac; then
+    echo "node.sh: added !.agent/scripts/ to .gitignore, but ${still%%$'\t'*} still ignores the scripts. Remove that line to share them, or leave it to keep them private"
+    return 0
+  fi
   echo "node.sh: .gitignore now shares .agent/scripts/. Commit both, so a clone can load the node without node.sh update. A teammate's own edits to checks.sh or a .conf there are replaced when they pull, so agree on those files first"
 }
 

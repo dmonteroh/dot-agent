@@ -62,15 +62,16 @@ da_private_unmade() {
 }
 
 # da_make_private NODE FILE: writes that file with its header when it is
-# unmade. Two callers at once leave one whole file.
+# unmade, and succeeds when another call has just written it. A link appears
+# whole and never replaces a file, so no caller can lose another's first line.
 da_make_private() {
-  da_private_unmade "$@" || return 1
+  da_private_unmade "$@" || { [ "$#" -eq 2 ] && [ -f "$1/$2" ]; return; }
   da_mp_temp="$1/.$2.new.$$"
   case "$2" in
   memory.md) da_memory_header >"$da_mp_temp" ;;
   session-log.md) da_log_header >"$da_mp_temp" ;;
   *) return 2 ;;
-  esac && mv -n "$da_mp_temp" "$1/$2"
+  esac && { ln "$da_mp_temp" "$1/$2" 2>/dev/null || mv -n "$da_mp_temp" "$1/$2" 2>/dev/null; }
   rm -f "$da_mp_temp"
   [ -f "$1/$2" ]
 }
@@ -186,7 +187,9 @@ da_state_dir() {
       return 2
     }
   else
-    (umask 077; set -C; printf '*\n' >"$da_sd_ignore") 2>/dev/null || {
+    # Renamed into place whole, so a call racing this one never reads it empty.
+    (umask 077; printf '*\n' >"$da_sd_ignore.$$" && mv -f "$da_sd_ignore.$$" "$da_sd_ignore") 2>/dev/null || {
+      rm -f "$da_sd_ignore.$$"
       echo "runtime.sh: cannot write self-ignore file: $da_sd_ignore. Inspect that path, then run this call again" >&2
       return 2
     }

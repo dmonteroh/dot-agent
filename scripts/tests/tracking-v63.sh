@@ -60,10 +60,12 @@ for indexes in manual generated; do
   bash "$repo/scripts/node.sh" init --preset software-development --mode track-shared --indexes "$indexes" --hooks none "$shared" >/dev/null
   # The allowlist nodes had before they shared their scripts.
   grep -vxF '!.agent/scripts/' "$shared/.gitignore" >"$scratch/old" && mv "$scratch/old" "$shared/.gitignore"
+  # Git reads a Windows line ending in this file, so update must too.
+  [ "$indexes" = manual ] || { awk '{ printf "%s\r\n", $0 }' "$shared/.gitignore" >"$scratch/old" && mv "$scratch/old" "$shared/.gitignore"; }
   bash "$repo/scripts/node.sh" update "$shared" >"$scratch/out"
   grep -q 'now shares .agent/scripts/' "$scratch/out" || fail "$indexes: update did not say the scripts are shared"
   bash "$repo/scripts/node.sh" update "$shared" >/dev/null
-  [ "$(grep -cxF '!.agent/scripts/' "$shared/.gitignore")" -eq 1 ] || fail "$indexes: update did not add the scripts line once"
+  [ "$(tr -d '\r' <"$shared/.gitignore" | grep -cxF '!.agent/scripts/')" -eq 1 ] || fail "$indexes: update did not add the scripts line once"
   git -C "$shared" init -q
   git -C "$shared" add .
   git -C "$shared" -c user.name=fixture -c user.email=fixture@local -c commit.gpgsign=false commit -qm fixture
@@ -73,7 +75,7 @@ for indexes in manual generated; do
   (cd "$clone" && bash .agent/scripts/status.sh --load) >"$scratch/out" 2>&1 || fail "$indexes: a clone could not load the node"
   grep -q '^==== .agent/purpose.md ====' "$scratch/out" || fail "$indexes: a clone loaded no purpose"
   grep -q '^CLONE: not written in this checkout yet: memory.md session-log.md\.' "$scratch/out" || fail "$indexes: a clone did not explain its missing files"
-  if grep -Eq '^REPAIR: (memory|session-log)' "$scratch/out"; then fail "$indexes: a clone reported its unwritten files as damage"; fi
+  if grep -Eq '^REPAIR: (memory|session-log|rules/learned)' "$scratch/out"; then fail "$indexes: a clone reported its unwritten files as damage"; fi
   [ ! -e "$clone/.agent/memory.md" ] && [ ! -e "$clone/.agent/session-log.md" ] || fail "$indexes: loading wrote a file"
   bash "$clone/.agent/scripts/session-start.sh" --project "$clone" | grep -q 'session-start hook' || fail "$indexes: the hook stayed silent in a clone"
   git -C "$clone" worktree add -q "$clone-tree" -b tree
