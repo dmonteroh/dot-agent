@@ -47,13 +47,18 @@ if bash "$project/.agent/scripts/log.sh" --tool test --area fixture --verify pas
 fi
 if checkpoint --verify pass; then fail 'caller-supplied pass was accepted'; fi
 [ "$(entries)" -eq 0 ] || fail 'unverified work was logged'
-checkpoint --checks test --session ck-1 || { cat "$scratch/err" >&2; fail 'verified checkpoint failed'; }
+checkpoint --checks test --session ck-1 --timings || { cat "$scratch/err" >&2; fail 'timed checkpoint failed'; }
+for phase in checkpoint.start checkpoint.review checkpoint.status verify.test.before verify.test.driver verify.test.after checkpoint.validate checkpoint.publish; do
+  grep -Eq "^TIMING: $phase [0-9]+[.,][0-9]+ s$" "$scratch/err" || fail "missing phase timing for $phase"
+done
+if grep -q '^TIMING:' "$scratch/out" "$log"; then fail 'timing escaped stderr'; fi
 [ "$(entries)" -eq 1 ] || fail 'first checkpoint did not append once'
 case "$(tail -n 1 "$log")" in *'(fixture). session: ck-1. verify: pass.') ;; *) fail 'checkpoint did not pass --session to the entry' ;; esac
 latest="$project/.agent/.state/checkpoint.last"
 receipt=$(sed -n 's/.* receipt=//p' "$scratch/out" | tail -1)
 grep -qF "$(printf 'run\treceipt\t%s\tpass\ttest\t0\t1' "$receipt")" "$latest" || fail 'checkpoint kept no evidence of the check it ran'
 checkpoint --checks test || fail 'identical retry failed'
+if grep -q '^TIMING:' "$scratch/err"; then fail 'timings were enabled by default'; fi
 [ "$(entries)" -eq 1 ] || fail 'identical retry duplicated the log'
 [ "$(wc -l <"$project/.agent/.state/check-count" | tr -d ' ')" -eq 1 ] || fail 'identical retry reran verification'
 

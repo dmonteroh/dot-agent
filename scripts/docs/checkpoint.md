@@ -6,7 +6,7 @@ Checkpoint coordinates verification evidence, diff review, node health, and the 
 checkpoint.sh --tool NAME --area NAME --summary TEXT \
   [--checks CHECK[,CHECK...]] [--verification ID[,ID...]] \
   [--verify fail|n/a] [--base REF] [--node-only] \
-  [--policy strict|completion] [--session ID] [ROOT]
+  [--policy strict|completion] [--session ID] [--timings] [ROOT]
 ```
 
 `ROOT` defaults to the project root at `.`. Use `--help` or `--version` for the installed interface.
@@ -25,7 +25,9 @@ A valid receipt determines the recorded verification status. Known failures and 
 
 Logging failed work is allowed. A successful checkpoint means the record was written, not that project tests passed. The output names the recorded verification status.
 
-Checkpoint validates receipts again before publishing the log. A source edit between verification and completion requires fresh evidence. See [verify.md](verify.md) for the fingerprint boundary and count limitations.
+Use `checkpoint.sh --timings` alongside the usual flags to report elapsed seconds for the phases that run. Lines beginning with `TIMING:` appear only on stderr. They identify the initial scan, receipt reuse, review, status, per-check scans and driver, validation, index refresh, final receipt check and any separate closing scan. Unchanged work stops after the initial scan. These are phase measurements, so their sum excludes setup and log bookkeeping.
+
+Each validation stage checks its receipt set against one fresh fingerprint. The final validation supplies the checkpoint identity for the default Git input scope. Custom drivers, non-Git projects, overridden input paths and work without receipts use a separate closing scan. Checkpoint validates receipts again before publishing the log. A source edit between verification and completion requires fresh evidence. See [verify.md](verify.md) for the fingerprint boundary and count limitations.
 
 The private `.agent/.state/checkpoint.last` holds the latest checkpoint in the node. Its first line is the completion identity. The next line is the rendered log entry, followed by receipt records prefixed with `run` or `reused`. A checkpoint without receipts records the entry alone after the identity. Recovery restores this evidence with the entry. Bootstrap reads the short session log.
 

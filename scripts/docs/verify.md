@@ -5,8 +5,13 @@
 ```
 verify.sh run CHECK [--root ROOT] [--timeout SECONDS] [--output-share N]
 verify.sh check RECEIPT [--root ROOT]
+verify.sh check-set ID[,ID...] [--current-only] [--root ROOT]
 verify.sh why RECEIPT [--root ROOT]
 ```
+
+Add `--timings` to print elapsed seconds on stderr for the scans and driver that ran. For example, `verify.sh run test --timings` separates `verify.test.before`, `verify.test.driver` and `verify.test.after`. Timing leaves stdout, receipt content and pass criteria unchanged. It measures wall time, including scheduling delays.
+
+`check-set` verifies every receipt against one current input digest. It prints a header (`snapshot`, a tab and the digest or `-` for a custom driver), then the usual result rows in request order. The header allows a Git checkpoint with the same input scope to reuse that scan. A missing, malformed, incompatible or stale receipt refuses the whole set with exit 2 and no result rows. With `--current-only`, invalid and stale members are omitted. Use that mode only to decide which checks still need to run. A failed check can have a valid receipt and retains its failure status.
 
 The project-owned `.agent/scripts/checks.sh` receives `CHECK` as its sole argument. Configuration is non-executable `KEY=value` data in `.agent/scripts/verify.conf`: `CHECK_DRIVER`, `POSITIVE_TEST_CHECKS`, `TEST_COUNT_FORMAT` (`auto`, `tap`, or `none`), `TIMEOUT_SECONDS`, and optionally `NON_GIT_INPUT_ROOTS`, `OUTPUT_MAX_BYTES`, and `OUTPUT_FAILURE_PATTERN`. Command strings are not supported. A linked worktree that carries no driver of its own runs the main checkout's, with the worktree as its working directory, so a driver that changes into a fixed absolute path tests that path, not the worktree.
 

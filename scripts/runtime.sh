@@ -2,6 +2,16 @@
 
 # Shared runtime primitives.  Sourcing this file deliberately installs no traps.
 
+da_timed() {
+  local enabled=$1 TIMEFORMAT="TIMING: $2 %3R s"
+  shift 2
+  if [ "$enabled" = 1 ]; then
+    time "$@"
+  else
+    "$@"
+  fi
+}
+
 # da_refuse WHAT NEXT_STEP [STATUS]: the message a script ends on when it
 # declines. One line with the next step last, because callers pipe helpers
 # through tail, head, and grep, and a second line can be cut from its first.

@@ -11,11 +11,15 @@ self_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 usage() {
   cat <<'EOF'
 Usage:
-  verify.sh run CHECK [--root ROOT] [--timeout SECONDS] [--output-share N]
-  verify.sh check RECEIPT [--root ROOT]
-  verify.sh why RECEIPT [--root ROOT]
+  verify.sh run CHECK [--root ROOT] [--timeout SECONDS] [--output-share N] [--timings]
+  verify.sh check RECEIPT [--root ROOT] [--timings]
+  verify.sh check-set ID[,ID...] [--current-only] [--root ROOT] [--timings]
+  verify.sh why RECEIPT [--root ROOT] [--timings]
   verify.sh --help
   verify.sh --version
+
+--timings reports elapsed phase times on stderr. check-set validates a group
+against one snapshot. --current-only omits unavailable or invalid records.
 
 A check named in POSITIVE_TEST_CHECKS passes only when its output shows a test
 ran. TEST_COUNT_FORMAT=auto counts TAP, and otherwise the closing summary of
@@ -382,13 +386,15 @@ drive() {
 case "${1:-}" in
   --help | -h) usage; exit 0 ;;
   --version) printf 'dot-agent v6.3; verify.sh receipt schema %s\n' "$schema_version"; exit 0 ;;
-  run | check | why) op=$1; shift ;;
+  run | check | check-set | why) op=$1; shift ;;
   *) usage >&2; exit 2 ;;
 esac
 
 root=.
 timeout=
 output_share=1
+current_only=0
+timings=0
 if [ "$op" = run ]; then
   [ "$#" -ge 1 ] || { usage >&2; exit 2; }
   check=$1; shift
@@ -400,6 +406,10 @@ fi
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --root) [ "$#" -ge 2 ] || die "--root needs a value"; root=$2; shift 2 ;;
+    --timings) timings=1; shift ;;
+    --current-only)
+      [ "$op" = check-set ] || die "--current-only is valid only with check-set"
+      current_only=1; shift ;;
     --timeout)
       [ "$op" = run ] || die "--timeout is valid only with run"
       [ "$#" -ge 2 ] || die "--timeout needs a value"; timeout=$2; shift 2 ;;
@@ -436,17 +446,20 @@ if [ -L "$receipts" ]; then die "refusing symlink receipt directory: $receipts";
 (umask 077 && mkdir -p "$receipts") || die "cannot create receipt directory"
 [ -d "$receipts" ] && [ ! -L "$receipts" ] || die "receipt path is not a physical directory: $receipts"
 
-if [ "$op" != run ]; then
+read_receipt() {
+  local receipt_arg=$1 raw=
   case "$receipt_arg" in '' | *[!A-Za-z0-9_.-]*) die "RECEIPT must be an opaque id" ;; esac
   receipt="$receipts/$receipt_arg.receipt"
   [ -f "$receipt" ] && [ ! -L "$receipt" ] || die "receipt is missing or not a regular file: $receipt_arg"
-  lines=$(wc -l <"$receipt" | tr -d '[:space:]')
-  [ "$lines" = 11 ] || die "invalid receipt shape"
-  IFS= read -r r1 <"$receipt"
-  r2=$(sed -n '2p' "$receipt"); r3=$(sed -n '3p' "$receipt"); r4=$(sed -n '4p' "$receipt")
-  r5=$(sed -n '5p' "$receipt"); r6=$(sed -n '6p' "$receipt"); r7=$(sed -n '7p' "$receipt")
-  r8=$(sed -n '8p' "$receipt"); r9=$(sed -n '9p' "$receipt"); r10=$(sed -n '10p' "$receipt")
-  r11=$(sed -n '11p' "$receipt")
+  # Bash 3.2 can truncate a line at an embedded NUL. Reject it before splitting.
+  if IFS= read -r -d '' raw <"$receipt" || [[ "$raw" != *$'\n' ]]; then die "invalid receipt shape"; fi
+  {
+    IFS= read -r r1 && IFS= read -r r2 && IFS= read -r r3 &&
+      IFS= read -r r4 && IFS= read -r r5 && IFS= read -r r6 &&
+      IFS= read -r r7 && IFS= read -r r8 && IFS= read -r r9 &&
+      IFS= read -r r10 && IFS= read -r r11 || die "invalid receipt shape"
+    if IFS= read -r extra || [ -n "$extra" ]; then die "invalid receipt shape"; fi
+  } <<<"${raw%$'\n'}" || die "cannot read receipt"
   [ "$r1" = "version=$schema_version" ] || die "invalid receipt version"
   id=${r2#id=}; rcheck=${r3#check=}; status=${r4#status=}; exit_code=${r5#exit=}; count=${r6#count=}; recorded=${r7#fingerprint=}
   recorded_root=${r8#worktree=}; recorded_invocation=${r9#invocation=}; executed_at=${r10#executed_at=}
@@ -467,7 +480,48 @@ if [ "$op" != run ]; then
   [ "${receipt##*/}" = "$id.receipt" ] || die "receipt name does not match its id"
   expected_receipt_digest=$(receipt_digest "$rcheck" "$status" "$exit_code" "$count" "$recorded" "$recorded_root" "$recorded_invocation" "$executed_at" "$recorded_fwc") || die "could not validate receipt digest"
   [ "${id##*-}" = "$expected_receipt_digest" ] || die "receipt content digest does not match its id"
-  current=$(da_fingerprint "$root") || exit 2
+  if [ "$op" = check-set ]; then
+    printf '%s\t' "$recorded"
+    print_record "$id" "$status" "$rcheck" "$exit_code" "$count"
+  fi
+}
+
+if [ "$op" = check-set ]; then
+  case "$receipt_arg" in
+    *$'\n'*|,*|*,|*,,*|"") die "pass comma-separated receipt ids" ;;
+  esac
+  IFS=',' read -r -a ids <<<"$receipt_arg"
+  rows=()
+  for member in "${ids[@]}"; do
+    if [ "$current_only" = 1 ]; then
+      row=$(read_receipt "$member" 2>/dev/null) || continue
+    else
+      row=$(read_receipt "$member") || exit 2
+    fi
+    rows+=("$row")
+  done
+  current=$(da_timed "$timings" verify.check-set da_fingerprint "$root") || exit 2
+  selected=()
+  for row in ${rows[@]+"${rows[@]}"}; do
+    if [ "${row%%$'\t'*}" != "$current" ]; then
+      [ "$current_only" = 1 ] && continue
+      die "receipt is stale: project inputs changed"
+    fi
+    selected+=("${row#*$'\t'}")
+  done
+  # Only the default Git driver covers the same paths as checkpoint identity.
+  if [ "$CHECK_DRIVER" = .agent/scripts/checks.sh ]; then
+    printf 'snapshot\t%s\n' "$current"
+  else
+    printf 'snapshot\t-\n'
+  fi
+  if [ "${#selected[@]}" -gt 0 ]; then printf '%s\n' "${selected[@]}"; fi
+  exit 0
+fi
+
+if [ "$op" != run ]; then
+  read_receipt "$receipt_arg"
+  current=$(da_timed "$timings" "verify.$op" da_fingerprint "$root") || exit 2
   [ "$current" = "$recorded" ] || die "receipt is stale: project inputs changed"
   if [ "$op" = why ]; then
     case "$status:$exit_code" in
@@ -499,13 +553,13 @@ trap cleanup_run EXIT
 trap 'interrupt_run 129' HUP
 trap 'interrupt_run 130' INT
 trap 'interrupt_run 143' TERM
-before=$(da_fingerprint "$root") || exit 2
+before=$(da_timed "$timings" "verify.$check.before" da_fingerprint "$root") || exit 2
 out_tmp=$(mktemp "${TMPDIR:-/tmp}/verify-output.XXXXXX") || die "cannot create output file"
 watchdog_marker=$(mktemp "${TMPDIR:-/tmp}/verify-watchdog.XXXXXX") || die "cannot create watchdog marker"
 rm -f "$watchdog_marker"
 
-drive "$root" "$out_tmp"
-after=$(da_fingerprint "$root") || exit 2
+da_timed "$timings" "verify.$check.driver" drive "$root" "$out_tmp"
+after=$(da_timed "$timings" "verify.$check.after" da_fingerprint "$root") || exit 2
 count=unknown
 tap_failed=0
 output_lost=0
