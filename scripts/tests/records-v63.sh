@@ -175,6 +175,23 @@ expected=$(printf 'exact\t.agent/memory/zzz.md\t%s\tmercury orbit\noverlap\t.age
   "$(printf 'mercury orbit\n' | git hash-object --stdin)" "$(printf 'mercury planet\n' | git hash-object --stdin)")
 [ "$pair" = "$expected" ] && ok 'lookup keeps versions aligned when an exact hit outranks earlier overlaps' || bad 'lookup reordered versions or lost the exact hit'
 
+ranked="$tmp/ranked"
+mkdir -p "$ranked/.agent/memory" "$ranked/.agent/rules"
+printf '# Purpose\n' >"$ranked/.agent/purpose.md"
+printf '# Memory\n' >"$ranked/.agent/memory.md"
+for x in {10..40}; do
+  printf -- '---\ndate: 2026-01-01\nscope: project\ntype: fact\n---\n\nThe audit of vendor %s closed.\n' "$x" >"$ranked/.agent/memory/a-$x.md"
+done
+printf -- '---\ndate: 2026-01-01\nscope: project\ntype: fact\n---\n\nBackup retention is 30 days.\nIncident reports use Finnish language for the audit trail.\n' >"$ranked/.agent/memory/z-wording.md"
+best=$("$here/scripts/memory.sh" lookup --query 'incident language audits' "$ranked" 2>/dev/null | head -n 1 | cut -f2,4)
+[ "$best" = ".agent/memory/z-wording.md	Incident reports use Finnish language for the audit trail." ] \
+  && ok 'lookup puts the fact matching the most words first and quotes its matching line' || bad "lookup puts the fact matching the most words first and quotes its matching line: $best"
+best=$("$here/scripts/memory.sh" lookup --query 'how long do we keep backups' "$ranked" 2>/dev/null | cut -f2,4)
+[ "$best" = ".agent/memory/z-wording.md	Backup retention is 30 days." ] \
+  && ok 'lookup matches a word through its ending' || bad "lookup matches a word through its ending: $best"
+[ -z "$("$here/scripts/memory.sh" lookup --query 'project scope' "$ranked" 2>/dev/null)" ] \
+  && ok 'lookup does not match a fact on its frontmatter' || bad 'lookup does not match a fact on its frontmatter'
+
 separator_memory="$node/.agent/memory/separator-body.md"
 printf '\034.agent/memory/fabricated.md\n' >"$separator_memory"
 printf '%s\n' 'unique separator needle' >>"$separator_memory"

@@ -39,13 +39,25 @@ need_value() {
   fi
 }
 
+# terms(s, a) adds the searchable words of s to the array a.
+terms_awk="$(da_stem_awk)"'
+  function terms(s,a,   n,i,t) {
+    s=tolower(s); gsub(/[^abcdefghijklmnopqrstuvwxyz0123456789_.\/-]+/," ",s)
+    n=split(s,t," ")
+    for(i=1;i<=n;i++) {
+      gsub(/^[.\/-]+|[.\/-]+$/,"",t[i])
+      if(length(t[i])>2 && t[i] !~ /^(the|and|for|with|from|this|that|when|read|how|what|why|where|which|who|does|did|you|our|are|was|were|can|could|would|should|please|get|its|has|have|had|but)$/) a[stem(t[i])]=1
+    }
+  }
+'
+
 body_tmp=""
 lookup_list=""
 lookup_hits=""
 cleanup() {
   [ -n "$body_tmp" ] && rm -f "$body_tmp"
   [ -n "$lookup_list" ] && rm -f "$lookup_list"
-  [ -n "$lookup_hits" ] && rm -f "$lookup_hits"
+  [ -n "$lookup_hits" ] && rm -f "$lookup_hits" "$lookup_hits.raw"
 }
 trap cleanup EXIT
 
@@ -212,31 +224,42 @@ run_lookup() {
   done <"$lookup_list"
 
   # A single awk process scans literal file arguments and owns the boundaries.
+  # A file ranks by how many distinct query words it holds, then by how many
+  # its best line holds, so a long file that mentions each word somewhere
+  # follows a fact that states them together.
   if [ "$#" -gt 0 ]; then
-  awk -v query="$rl_query" -v prefix="$lookup_root_phys/" '
+  awk -v query="$rl_query" -v prefix="$lookup_root_phys/" "$terms_awk"'
     function clean(s) { gsub(/[\t\r\n]+/, " ", s); gsub(/[[:space:]]+/, " ", s); return substr(s,1,240) }
-    function terms(s,a, n,i,t) {
-      s=tolower(s); gsub(/[^abcdefghijklmnopqrstuvwxyz0123456789_.\/-]+/," ",s)
-      n=split(s,t," "); for(i=1;i<=n;i++) if(length(t[i])>2 && t[i] !~ /^(the|and|for|with|from|this|that|when|read)$/) a[t[i]]=1
-    }
     FNR==1 {
       if (seen) emit(); seen=1; file=FILENAME
       if (index(file,prefix)==1) file=substr(file,length(prefix)+1)
-      exact=0; score=0; excerpt=""; exact_excerpt=""
+      exact=score=peak=0; excerpt=exact_excerpt=""
+      for (k in got) delete got[k]
+      isfact=(file ~ /^\.agent\/memory\//)
+      front=(isfact && $0=="---")
+      if (isfact) {
+        name=file; sub(/.*\//,"",name); sub(/\.md$/,"",name); gsub(/-/," ",name)
+        for (k in lt) delete lt[k]
+        terms(name,lt); for (k in qt) if (k in lt) { got[k]=1; score++ }
+      }
+      if (front) next
     }
+    front { if ($0=="---") front=0; next }
+    file==".agent/memory.md" && /^<!--/ { next }
     {
       if(index(tolower($0),tolower(query))) { exact=1; if(exact_excerpt=="") exact_excerpt=clean($0) }
-      delete lt; terms($0,lt); for(k in qt) if(k in lt) score++
-      if(excerpt=="" && $0 !~ /^[[:space:]]*$/) excerpt=clean($0)
+      for (k in lt) delete lt[k]
+      terms($0,lt); here=0
+      for(k in qt) if(k in lt) { here++; if(!(k in got)) { got[k]=1; score++ } }
+      if(here>peak || (excerpt=="" && $0 !~ /^[[:space:]]*$/)) { if(here>peak) peak=here; excerpt=clean($0) }
     }
-    function emit( kind,e) {
+    function emit(  kind) {
       kind=exact ? "exact" : (score ? "overlap" : "")
-      e=(exact ? exact_excerpt : excerpt)
-      if(kind!="") print kind "\t" file "\t" clean(e)
+      if(kind!="") printf "%s\t%d\t%d\t%d\t%s\t%s\n", kind, score, peak, ++order, file, (exact ? exact_excerpt : excerpt)
     }
     BEGIN { terms(query,qt) }
     END { if(seen) emit() }
-  ' "$@" >"$lookup_hits" || {
+  ' "$@" >"$lookup_hits.raw" && sort -t "$(printf '\t')" -k1,1 -k2,2nr -k3,3nr -k4,4n "$lookup_hits.raw" | cut -f1,5,6 >"$lookup_hits" || {
     da_refuse "canonical lookup could not read all selected files" "Check that the files under .agent/ are readable, then run this call again"
     return 1
   }

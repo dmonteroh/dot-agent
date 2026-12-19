@@ -551,6 +551,30 @@ da_unlock() {
   }
 }
 
+# da_stem_awk prints an awk function, stem(word), that drops common English endings
+# from a lowercase plain word, so "backups" finds "backup" and "retries" finds
+# "retry". A word holding a digit or punctuation is an identifier, returned as
+# it is. memory.sh lookup and docs.sh route both match words through it.
+da_stem_awk() {
+  cat <<'EOF'
+  function stem(w,   b) {
+    if (w !~ /^[a-z]+$/ || length(w) < 4) return w
+    if (w ~ /ies$/ && length(w) > 4) w = substr(w, 1, length(w) - 3) "y"
+    else if (w ~ /s$/ && w !~ /(ss|us|is)$/) w = substr(w, 1, length(w) - 1)
+    if (w ~ /ied$/ && length(w) > 4) return substr(w, 1, length(w) - 3) "y"
+    b = ""
+    if (w ~ /ing$/) b = substr(w, 1, length(w) - 3)
+    else if (w ~ /ed$/) b = substr(w, 1, length(w) - 2)
+    if (length(b) >= 3 && b ~ /[aeiouy]/) {
+      w = b
+      if (length(w) > 3 && w ~ /(bb|dd|ff|gg|mm|nn|pp|rr|tt)$/) w = substr(w, 1, length(w) - 1)
+    }
+    if (length(w) > 3 && w ~ /e$/) w = substr(w, 1, length(w) - 1)
+    return w
+  }
+EOF
+}
+
 # da_doc_citations DOC: what a doc cites, one per line as its author spelled
 # it: every Markdown link target, then every backticked span. HTML comments
 # are skipped and fenced code is read. A link target loses its title and

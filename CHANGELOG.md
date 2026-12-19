@@ -11,6 +11,7 @@ Design evolution of the `.agent/` operating model. Each version captures the rea
 - Worker contract 3 reserves log and document writes for the orchestrator. `absorb.sh` batches worker file checks and skips main-node locks for unchanged copies.
 - In generated mode, retiring the last learned rule clears it from `rules/learned.md` and the index pages. Both kept it before.
 - `memory.sh supersede`, `learn.sh revise`, `learn.sh retire`, and `absorb.sh records` keep the text they replace in `.agent/archive/replaced/`.
+- `memory.sh lookup` ranks by matching words, quotes the matching line and, like `docs.sh route --query`, matches words through their endings.
 
 ## V6.3 (2026-11-27): Compact contracts and verified checkpoints
 

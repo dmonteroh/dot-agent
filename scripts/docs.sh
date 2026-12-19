@@ -595,7 +595,7 @@ route)
         fi
         printf '%s\n' "$file"
       done
-    ) | (cd "$node" && QUERY="$query" awk -v explain="$explain" '
+    ) | (cd "$node" && QUERY="$query" awk -v explain="$explain" "$(da_stem_awk)"'
       BEGIN {
         filler = " a an the and or how what when why where which who do does did we i you my our is it to on of in for from at can could would should please get me ok okay thanks now "
         words = split(ENVIRON["QUERY"], raw, /[[:space:]]+/)
@@ -610,6 +610,13 @@ route)
           term[++n] = t
           if (length(t) <= 2 && t ~ /^[a-z0-9]+$/)
             boundary[n] = "(^|[^a-z0-9_])" t "([^a-z0-9_]|$)"
+          if (length(t) > 3 && t ~ /^[a-z]+$/) {
+            base[n] = stem(t)
+            ending[n] = base[n]
+            if (sub(/y$/, "", base[n])) ending[n] = base[n] "(y|ys|ies|ied|ying)"
+            else ending[n] = ending[n] "(e|s|es|ed|ing)?"
+            ending[n] = "(^|[^a-z0-9_])" ending[n] "([^a-z0-9_]|$)"
+          }
         }
         remaining = 4000 - 250
         offer("Paths relative to .agent/", "header")
@@ -625,7 +632,9 @@ route)
         text = tolower(text)
         for (i = 1; i <= n; i++) {
           candidate = (field == "path" && term[i] ~ /^(docs|memory)\//) ? tolower(file) : text
-          if (!index(candidate, term[i]) || (boundary[i] && candidate !~ boundary[i])) continue
+          if (!index(candidate, term[i])) {
+            if (base[i] == "" || !index(candidate, base[i]) || candidate !~ ending[i]) continue
+          } else if (boundary[i] && candidate !~ boundary[i]) continue
           hits++
           if (weight > best[i]) {
             score += weight - best[i]

@@ -45,7 +45,7 @@ The `Sections:` value is derived from exact `## ` headings. A fence-aware scan i
 
 ## Route lookup
 
-Start with `docs.sh route --query "refund retry"`. Use a few distinctive words. Search folds ASCII case, trims sentence punctuation and ignores repeated terms and common English filler. One or two ASCII letters or digits need word boundaries, so `Go` misses `cargo`. Other terms match literally within text, including `C++`, flags and paths. The shared directory prefix is excluded from filename scoring. A query with only filler still lists catalogs and the fallback. If users consistently use a different term, add it to the relevant hook with `rehook`.
+Start with `docs.sh route --query "refund retry"`. Use a few distinctive words. Search folds ASCII case, trims sentence punctuation and ignores repeated terms and common English filler. One or two ASCII letters or digits need word boundaries, so `Go` misses `cargo`. Other terms match literally within text, including `C++`, flags and paths. A plain word of four letters or more also matches through its common English endings, so `refunded` finds `refund`. The shared directory prefix is excluded from filename scoring. A query with only filler still lists catalogs and the fallback. If users consistently use a different term, add it to the relevant hook with `rehook`.
 
 A match in a path, title, section heading or hook counts three times as much as a body match, once per term per file. The weights and six detailed doc results are chosen defaults. Docs and facts each rank by descending score, with ties in file scan order. A line number points to the strongest matching line or its section heading. Read the applicable section and check the doc for constraints and gotchas.
 

@@ -127,6 +127,9 @@ printf '<!-- Read when: shipping a release -->\n# Deploy\n## Release\n' >"$ranke
 topic=$("$DOCS" route "$ranked" --query "How do we get a refund?")
 check "filler and sentence punctuation cannot bury the refund guide" \
   '[ "$(grep -c "^TOPIC:" <<<"$topic")" = 1 ] && grep -qF "docs/refunds.md:2" <<<"$topic" && grep -qF ".agent/" <<<"$topic"'
+topic=$("$DOCS" route "$ranked" --query "refunded deploys")
+check "a word finds the guide that uses it with another ending" \
+  '[ "$(grep "^TOPIC:" <<<"$topic" | cut -d: -f2 | sort | tr -d "\n")" = " docs/deploy.md docs/refunds.md" ]'
 topic=$("$DOCS" route "$ranked" --query "ok thanks do it now")
 check "a trivial query cannot match the docs directory" \
   '! grep -q "^TOPIC:" <<<"$topic" && grep -q "architecture.md" <<<"$topic"'
