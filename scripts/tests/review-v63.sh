@@ -67,6 +67,25 @@ check "related changed test filename suppresses coverage candidate" \
 check "source without a related changed test gets an advisory" \
   'printf "%s" "$review_out" | grep -q "TEST_COVERAGE src/path with space.ts"'
 
+printf 'export function bracketed() {}\n' >"$work/src/[ab].ts"
+printf 'export function plainA() {}\n' >"$work/src/a.ts"
+printf 'export function spacedTracked() {}\n' >"$work/src/tracked path.ts"
+printf 'export function quotedTracked() {}\n' >"$work/src/a\"quote.ts"
+git -C "$work" add src
+printf 'export function untrackedAgain() {}\n' >"$work/src/committed.ts"
+git -C "$work" rm --cached -q src/committed.ts
+batch=$("$bin/review.sh" --base HEAD --root "$work" 2>&1)
+check "batched diffs keep pathspec characters, spaces and quoted paths literal" \
+  'grep -F "src/[ab].ts new helper " <<<"$batch" | grep -q "bracketed" && ! grep -F "src/[ab].ts new helper " <<<"$batch" | grep -q "plainA" && grep -q "src/tracked path.ts new helper .spacedTracked." <<<"$batch" && grep -q "quote.ts new helper .quotedTracked." <<<"$batch"'
+check "a staged deletion with an untracked replacement is reviewed once" \
+  '[ "$(grep -c "committed.ts new helper .untrackedAgain." <<<"$batch")" = 1 ]'
+
+{ printf '%s\n' 'TEST_PATH_RE=\bbase\b'; cat "$repo_root/scripts/review.conf"; } >"$bin/review.conf"
+custom=$("$bin/review.sh" --base HEAD --root "$work" 2>&1)
+check "custom test paths retain grep word boundaries" \
+  'grep -qF "REVIEW: TEST_KEPT src/base.ts " <<<"$custom"'
+cp "$repo_root/scripts/review.conf" "$bin/review.conf"
+
 helpers="$tmp/helpers"
 mkdir -p "$helpers/src" "$helpers/tests" "$helpers/.agent/docs"
 git -C "$helpers" init -q
