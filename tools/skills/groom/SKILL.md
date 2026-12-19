@@ -1,6 +1,6 @@
 ---
 name: groom
-description: "Clears the GROOM: flags .agent/scripts/status.sh prints — one procedure per flagged file (session-log.md, a memory/*.md fact, the memory.md index, rules/learned.md or a rules/learned/ record, an oversized docs/ file, memory/legacy.md) — and runs the on-demand orphan/broken-link audit. Use when a status check prints a GROOM: line, or when auditing a node's links."
+description: "Clears the GROOM: flags .agent/scripts/status.sh prints — one procedure per flagged file (session-log.md, a memory/*.md fact, the memory.md index, rules/learned.md or a rules/learned/ record, an oversized docs/ file, memory/legacy.md) — and runs the on-demand audit for orphans, broken links, and stale docs. Use when a status check prints a GROOM: line, or when auditing a node's links."
 ---
 
 # Grooming `.agent/`
@@ -90,10 +90,11 @@ Re-run `status.sh` after either move.
 
 ## The link audit, when you have the node open anyway
 
-`status.sh` never reports orphans: an uncited file costs nothing to load, so it has no place on the load path. Grooming is when it is worth knowing. Run `.agent/scripts/links.sh` and read the two findings it prints:
+`status.sh` never reports orphans: an uncited file costs nothing to load, so it has no place on the load path. Grooming is when it is worth knowing. Run `.agent/scripts/links.sh` and read the three findings it prints:
 
 - `ORPHAN:` — nothing in the node cites this file. For a `docs/<area>/references/` file this is the failure the tier is exposed to. It carries no routing entry, so uncited means unreachable. Cite it from its area doc, or retire it to `archive/` if the area no longer needs it. Elsewhere, an orphan is a question rather than a defect — decide, don't reflexively delete.
 - `BROKEN:` — this file cites a node path that does not exist. Usually a rename that missed a reference, or a doc split whose old path survived in a sibling. Fix the citation. If the target is genuinely gone, remove the sentence that points at it rather than leaving a dead path.
+- `STALE:` — code this doc cites changed after the commit in its `Checked:` stamp. The finding says the code moved, not that the doc is wrong. Read the doc's claims against the code as it is now. Keep each claim that still holds, correct each one that does not, and remove one whose subject is gone. Then run `.agent/scripts/docs.sh check --name <doc>`. If you cannot tell whether a claim holds, leave the stamp as it is and name the claim in your report. A new stamp on an unread doc hides the drift from every later session.
 
 It is advisory and always exits 0. Paths outside `.agent/` are out of scope. The session log, `archive/`, and `rules/` are not read as citation sources. So what it prints is the node's own graph.
 
