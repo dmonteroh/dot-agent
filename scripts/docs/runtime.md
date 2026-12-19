@@ -10,7 +10,7 @@ Shared Bash primitives for verification and checkpoint bookkeeping. This file is
 
 `da_timed ENABLED LABEL COMMAND ...` runs the command and returns its status. When enabled with 1, Bash reports the labeled elapsed seconds on stderr. The helper uses Bash’s built-in timer and starts no external clock process.
 
-`da_keep_replaced <node> <kind> <file>` copies a record into the node's `archive/replaced/<kind>/` before a writer replaces or removes it, and prints the copy's path. `memory.sh`, `learn.sh`, and `absorb.sh` call it.
+`da_keep_replaced <node> <kind> <file>` copies a record into the node's `archive/replaced/<kind>/` before a writer replaces or removes it, and prints the copy's path. `memory.sh`, `learn.sh`, `absorb.sh`, and `index.sh` call it.
 
 `da_refuse <what> <next step> [status]` prints `<script>.sh: <what>. <next step>` on stderr and returns the status, 1 by default. `checkpoint.sh`, `log.sh`, `memory.sh`, and `learn.sh` end every refusal through it, and `tests/refusals-v63.sh` refuses one without a next step. The message is one line with the next step last, because callers pipe helpers through `tail`, and a second line can be cut from its first. Another script adopts the helper when its messages are next edited.
 

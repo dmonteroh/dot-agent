@@ -74,13 +74,23 @@ gone 'Paint the kerb' 'it was retired'
 # A pull that removes the last record removes its directory too, because Git
 # tracks no empty directory. The next rule still has somewhere to go.
 add_rule 'Sweep the yard on Fridays.'
+# ensure cannot tell a pulled retirement from lost records, so it clears the
+# rules only after it has archived them.
 rm "$records/$rule.md" && rmdir "$records"
-bash "$idx" ensure --root "$n" >/dev/null 2>&1 || fail 'ensure failed without a record directory'
+mv "$n/.agent/archive" "$scratch/archive" && : >"$n/.agent/archive"
+! bash "$idx" ensure --root "$n" >/dev/null 2>&1 || fail 'ensure cleared the rules with no room for a copy'
+grep -qF 'Sweep the yard' "$aggregate" || fail 'a refused ensure still cleared rules/learned.md'
+rm "$n/.agent/archive" && mv "$scratch/archive" "$n/.agent/archive"
+cp "$aggregate" "$scratch/aggregate"
+bash "$idx" ensure --root "$n" >/dev/null 2>"$scratch/ensure.err" || fail 'ensure failed without a record directory'
 gone 'Sweep the yard' 'Git removed its directory'
+kept=$(sed -n 's/.*kept a copy at \([^ ]*\.md\)\..*/\1/p' "$scratch/ensure.err")
+[ -n "$kept" ] && cmp -s "$scratch/aggregate" "$n/$kept" || fail 'ensure did not archive the rules it cleared, or did not name the copy'
 add_rule 'Label every crate.'
 
-# Back in manual mode, learned.md is the source, generated marker and all.
-sed 's/^  indexes: generated/  indexes: manual/' "$n/.agent/purpose.md" >"$scratch/purpose" && cp "$scratch/purpose" "$n/.agent/purpose.md"
+# Back in manual mode, learned.md is the source, generated marker and all. Only
+# the manifest's own line sets the mode, not an example further down.
+sed 's/^  indexes: generated/  indexes: manual/' "$n/.agent/purpose.md" >"$scratch/purpose" && printf '\n  indexes: generated\n' >>"$scratch/purpose" && cp "$scratch/purpose" "$n/.agent/purpose.md"
 rm "$records/$rule.md"
 bash "$idx" ensure --root "$n" >/dev/null 2>&1 || fail 'ensure failed in manual mode'
 grep -qF 'Label every crate.' "$aggregate" || fail 'ensure erased the rules of a node in manual mode'
