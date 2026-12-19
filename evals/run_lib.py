@@ -166,7 +166,9 @@ def cmd_run_with_timeout(args):
 
         try:
             os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
+            # macOS answers EPERM for a group it is still tearing down after
+            # its leader was reaped. The wait below tells that from a live one.
             pass
 
         deadline = time.monotonic() + 5
@@ -176,7 +178,7 @@ def cmd_run_with_timeout(args):
         if group_exists():
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
             deadline = time.monotonic() + 5
             while group_exists() and time.monotonic() < deadline:
