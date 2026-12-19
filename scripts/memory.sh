@@ -218,17 +218,14 @@ run_lookup() {
   fi
   lookup_routed_docs "$rl_root" || return 1
 
-  set --
-  while IFS= read -r rl_file; do
-    set -- "$@" "$rl_file"
-  done <"$lookup_list"
-
   # A single awk process scans literal file arguments and owns the boundaries.
   # A file ranks by how many distinct query words it holds, then by how many
   # its best line holds, so a long file that mentions each word somewhere
   # follows a fact that states them together.
-  if [ "$#" -gt 0 ]; then
-  awk -v query="$rl_query" -v prefix="$lookup_root_phys/" "$terms_awk"'
+  # It reads the paths from the list, so their number has no argument limit.
+  # Each path is absolute, so awk never takes one for an assignment.
+  if [ -s "$lookup_list" ]; then
+  LOOKUP_LIST="$lookup_list" awk -v query="$rl_query" -v prefix="$lookup_root_phys/" "$terms_awk"'
     function clean(s) { gsub(/[\t\r\n]+/, " ", s); gsub(/[[:space:]]+/, " ", s); return substr(s,1,240) }
     FNR==1 {
       if (seen) emit(); seen=1; file=FILENAME
@@ -258,9 +255,12 @@ run_lookup() {
       kind=exact ? "exact" : (score ? "overlap" : "")
       if(kind!="") printf "%s\t%d\t%d\t%d\t%s\t%s\n", kind, score, peak, ++order, file, (exact ? exact_excerpt : excerpt)
     }
-    BEGIN { terms(query,qt) }
+    BEGIN {
+      terms(query,qt)
+      while ((getline path < ENVIRON["LOOKUP_LIST"]) > 0) ARGV[ARGC++]=path
+    }
     END { if(seen) emit() }
-  ' "$@" >"$lookup_hits.raw" && sort -t "$(printf '\t')" -k1,1 -k2,2nr -k3,3nr -k4,4n "$lookup_hits.raw" | cut -f1,5,6 >"$lookup_hits" || {
+  ' >"$lookup_hits.raw" && sort -t "$(printf '\t')" -k1,1 -k2,2nr -k3,3nr -k4,4n "$lookup_hits.raw" | cut -f1,5,6 >"$lookup_hits" || {
     da_refuse "canonical lookup could not read all selected files" "Check that the files under .agent/ are readable, then run this call again"
     return 1
   }
