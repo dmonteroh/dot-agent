@@ -14,6 +14,7 @@ Design evolution of the `.agent/` operating model. Each version captures the rea
 - `track-shared` nodes commit `.agent/scripts/`, so a clone loads the node with no install step. `node.sh update` adds the `.gitignore` line. `memory.sh`, `log.sh` and `checkpoint.sh` create the private files on first use.
 - The `links.sh` drift check reads history once instead of once per citation. It follows a stamp through a squash merge and no longer counts merges that only carry the stamped content.
 - `memory.sh lookup` ranks by matching words, quotes the matching line and, like `docs.sh route --query`, matches words through their endings. `memory.sh new` names existing facts that resemble the new one.
+- An area guide can open a project's own Markdown to search with `- Project source [title](path)`. `docs.sh route --query` lists its best section as `PROJECT:`, and `memory.sh lookup --project` searches it before a write.
 
 ## V6.3 (2026-11-27): Compact contracts and verified checkpoints
 

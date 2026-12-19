@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Project Markdown an area guide opens with a "Project source" link: search
-# finds it, opens nothing else, names each link it cannot use, and reads the
-# checkout it was asked about.
+# and lookup find it, open nothing else, name each link they cannot use, and
+# read the checkout they were asked about.
 set -uo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/project-sources-v63.XXXXXX") || exit 1
@@ -17,6 +17,7 @@ check() { # name, then a command that must succeed
 }
 g() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 route() { bash .agent/scripts/docs.sh route --query "$@" 2>"$tmp/err"; }
+lookup() { bash .agent/scripts/memory.sh lookup --query "$@" 2>"$tmp/err"; }
 rows() { grep -E '^(PROJECT|TOPIC|FACT): ' || true; }
 
 for indexes in manual generated; do
@@ -58,6 +59,12 @@ FACT: memory/chargeback-replay.md'
   check "$indexes: only a Project source link of its own opens a file" test -z "$hidden"
   check "$indexes: a clone finds the project source without the private fact" \
     test "$(cd "$tmp/clone $indexes" && route 'chargeback replay' | rows)" = "${wanted%%$'\n'*}"
+  best=$(lookup 'chargeback replay' --project --limit 1 | cut -f1,2)
+  all=$(lookup 'chargeback replay' --project | cut -f2 | tr '\n' ' ')
+  check "$indexes: a project lookup puts the project file before an equal private fact" \
+    test "$best|$all" = "exact	docs/recovery.md|docs/recovery.md .agent/memory/chargeback-replay.md "
+  check "$indexes: a match in the index alone leads to its fact and version" \
+    test "$(lookup zebra --project)" = "exact	.agent/memory/chargeback-replay.md	$(git hash-object .agent/memory/chargeback-replay.md)	- [Chargeback replay](memory/chargeback-replay.md) — the zebra setting"
   g worktree add -q -b "w-$indexes" "$tmp/worktree $indexes"
   printf '# Recovery\n\nThe replay window is twonewhours.\n' >"$tmp/worktree $indexes/docs/recovery.md"
   check "$indexes: a linked worktree searches its own project files" \
@@ -81,6 +88,9 @@ out=$(route 'chargeback replay' | rows)
 named=0
 for line in $(seq "$first" $((first + 7))); do ! grep -qF "docs/billing.md:$line " "$tmp/err" || named=$((named + 1)); done
 check 'every unusable link is named by guide and line, and the rest still answer' test "$named ${out%%$'\n'*}" = '8 PROJECT: docs/recovery.md:3 | Chargeback replay'
+lookup 'chargeback replay' --project >"$tmp/out"
+check 'a project lookup that cannot read every source says so and fails' \
+  test "$? $(head -n 1 "$tmp/out" | cut -f2)" = '1 docs/recovery.md'
 cp "$tmp/billing.md" .agent/docs/billing.md
 
 # Many sources stay inside the overview's budget.

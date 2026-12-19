@@ -11,7 +11,7 @@ selfdir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || exit 1
 
 usage() {
   cat <<'EOF'
-Usage: memory.sh lookup --query <text> [--limit <n>] [root]
+Usage: memory.sh lookup --query <text> [--project] [--limit <n>] [root]
        memory.sh new --slug <slug> --title <title> --hook <hook> (--fact "…" | --file <path|->) [--scope <project|package|root>] [--type <fact|reference>] [root]
        memory.sh supersede --slug <slug> (--fact "…" | --file <path|->) [--expected <digest>] [--drop <value>]... [--scope <project|package|root>] [--type <fact|reference>] [root]
 
@@ -127,7 +127,7 @@ lookup_add() {
     da_refuse "canonical lookup path resolves outside the project: $la_rel" "Move it inside the project or remove the link, then run this call again"
     return 1
   fi
-  printf '%s\n' "$lookup_root_phys/$la_rel" >>"$lookup_list" || return 1
+  printf '%s\t%s\n' "$la_rel" "$lookup_root_phys/$la_rel" >>"$lookup_list" || return 1
 }
 
 lookup_routed_docs() {
@@ -174,6 +174,8 @@ run_lookup() {
   rl_root="$1"
   rl_query="$2"
   rl_limit="$3"
+  rl_project="$4" # the checkout whose project sources to search, or empty
+  local rl_sources="" rl_rc=0
   if has_cntrl "$rl_root"; then
     da_refuse "project root contains a control character and cannot be searched safely" "Pass a root path without control characters"
     return 1
@@ -195,6 +197,19 @@ run_lookup() {
   lookup_list=$(mktemp "${TMPDIR:-/tmp}/memory-lookup-list.XXXXXX") || refuse "could not create or read a temporary file" "Check that the temporary folder is writable, then run this call again"
   lookup_hits=$(mktemp "${TMPDIR:-/tmp}/memory-lookup-hits.XXXXXX") || refuse "could not create or read a temporary file" "Check that the temporary folder is writable, then run this call again"
   : >"$lookup_list"
+  # Project sources come first, so they lead a node file that matches as well.
+  if [ -n "$rl_project" ]; then
+    rl_project=$(da_root "$rl_project") || return 1
+    rl_node=$(da_node_dir "$rl_root") || return 1
+    rl_sources=$(da_project_sources "$rl_project" "$rl_node")
+    rl_rc=$?
+    case "$rl_rc" in 0) ;; 3) rl_rc=1 ;; *) return 1 ;; esac
+    if [ -n "$rl_sources" ]; then
+      while IFS=$'\t' read -r rl_file _; do
+        printf '%s\t%s\n' "$rl_file" "$rl_project/$rl_file"
+      done <<<"$rl_sources" >>"$lookup_list" || return 1
+    fi
+  fi
   lookup_add ".agent/purpose.md" "$rl_root/.agent/purpose.md" || return 1
   for rl_f in "$rl_root"/.agent/rules/*.md; do
     [ -e "$rl_f" ] || continue
@@ -225,11 +240,12 @@ run_lookup() {
   # It reads the paths from the list, so their number has no argument limit.
   # Each path is absolute, so awk never takes one for an assignment.
   if [ -s "$lookup_list" ]; then
-  LOOKUP_LIST="$lookup_list" awk -v query="$rl_query" -v prefix="$lookup_root_phys/" "$terms_awk"'
+  # A project search also gives a fact or guide its own index entry, so the two
+  # take one result between them.
+  LOOKUP_LIST="$lookup_list" awk -v query="$rl_query" -v project="${rl_project:+1}" "$terms_awk"'
     function clean(s) { gsub(/[\t\r\n]+/, " ", s); gsub(/[[:space:]]+/, " ", s); return substr(s,1,240) }
     FNR==1 {
-      if (seen) emit(); seen=1; file=FILENAME
-      if (index(file,prefix)==1) file=substr(file,length(prefix)+1)
+      if (seen) emit(); seen=1; file=label[FILENAME]; owner=""
       exact=score=peak=0; excerpt=exact_excerpt=""
       for (k in got) delete got[k]
       isfact=(file ~ /^\.agent\/memory\//)
@@ -244,20 +260,36 @@ run_lookup() {
     # Frontmatter left open ends at the first line that is not a field.
     front { if ($0=="---") { front=0; next } if ($0 ~ /^[[:alpha:]_-]+:/) next; front=0 }
     file==".agent/memory.md" && /^<!--/ { next }
-    {
-      if(index(tolower($0),tolower(query))) { exact=1; if(exact_excerpt=="") exact_excerpt=clean($0) }
-      for (k in lt) delete lt[k]
-      terms($0,lt); here=0
-      for(k in qt) if(k in lt) { here++; if(!(k in got)) { got[k]=1; score++ } }
-      if(here>peak || (excerpt=="" && $0 !~ /^[[:space:]]*$/)) { if(here>peak) peak=here; excerpt=clean($0) }
+    project && file==".agent/memory.md" {
+      owner=""
+      if (match($0,/\]\(memory\/[^()]+\.md\)/)) owner=".agent/" substr($0,RSTART+2,RLENGTH-3)
     }
-    function emit(  kind) {
+    project && file==".agent/docs/architecture.md" && /^#/ {
+      owner=""
+      if (match($0,/^### `[^`]+`[[:space:]]*$/)) { owner=$0; gsub(/^### `|`[[:space:]]*$/,"",owner); owner=".agent/docs/" owner }
+    }
+    owner!="" && (owner in present) { entry[owner]=entry[owner] $0 "\n"; next }
+    { take($0) }
+    function take(s,  k,here) {
+      if(index(tolower(s),tolower(query))) { exact=1; if(exact_excerpt=="") exact_excerpt=clean(s) }
+      for (k in lt) delete lt[k]
+      terms(s,lt)
+      for(k in qt) if(k in lt) { here++; if(!(k in got)) { got[k]=1; score++ } }
+      if(here>peak || (excerpt=="" && s !~ /^[[:space:]]*$/)) { if(here>peak) peak=here; excerpt=clean(s) }
+    }
+    function emit(  kind,lines,n,i) {
+      n=split(entry[file],lines,"\n")
+      for (i=1; i<n; i++) take(lines[i])
       kind=exact ? "exact" : (score ? "overlap" : "")
       if(kind!="") printf "%s\t%d\t%d\t%d\t%s\t%s\n", kind, score, peak, ++order, file, (exact ? exact_excerpt : excerpt)
     }
     BEGIN {
       terms(query,qt)
-      while ((getline path < ENVIRON["LOOKUP_LIST"]) > 0) ARGV[ARGC++]=path
+      while ((getline path < ENVIRON["LOOKUP_LIST"]) > 0) {
+        name=substr(path,1,index(path,"\t")-1)
+        path=substr(path,length(name)+2)
+        label[path]=name; present[name]=1; ARGV[ARGC++]=path
+      }
     }
     END { if(seen) emit() }
   ' >"$lookup_hits.raw" && sort -t "$(printf '\t')" -k1,1 -k2,2nr -k3,3nr -k4,4n "$lookup_hits.raw" | cut -f1,5,6 >"$lookup_hits" || {
@@ -275,7 +307,7 @@ run_lookup() {
   for rl_kind in exact overlap; do
     while IFS=$'\t' read -r rl_hit_kind rl_file rl_excerpt; do
       [ "$rl_hit_kind" = "$rl_kind" ] || continue
-      paths+=("$rl_root/$rl_file")
+      case "$rl_file" in .agent/*) paths+=("$rl_root/$rl_file") ;; *) paths+=("$rl_project/$rl_file") ;; esac
       hits+=("$rl_file")
       excerpts+=("$rl_excerpt")
       kinds+=("$rl_kind")
@@ -302,6 +334,10 @@ run_lookup() {
       echo "memory.sh: lookup showed $rl_n of $rl_total matches; rerun with --limit $rl_follow to show more (maximum 100)" >&2
     fi
   fi
+  if [ "$rl_rc" -ne 0 ]; then
+    echo "memory.sh: lookup could not search every project source, so a missing answer here proves nothing. Fix the links named above, then run this call again" >&2
+  fi
+  return "$rl_rc"
 }
 
 # Names up to three facts that share the most words with the one just written,
@@ -496,11 +532,13 @@ case "$cmd" in
 lookup)
   query=""
   limit=20
+  project=0
   root="."
   while [ $# -gt 0 ]; do
     case "$1" in
     --query) need_value "$@"; query="$2"; shift 2 ;;
     --limit) need_value "$@"; limit="$2"; shift 2 ;;
+    --project) project=1; shift ;;
     -h|--help) usage; exit 0 ;;
     --*) refuse_usage "unknown flag: $1" "Pass only the flags listed above" ;;
     *) root="$1"; shift ;;
@@ -509,9 +547,12 @@ lookup)
   [ -n "$query" ] || refuse "lookup requires --query <text>" "Run this call again with --query and the words to search for"
   case "$limit" in *[!0-9]*|"") refuse "--limit must be an integer from 1 to 100" "Pass such a number, or drop --limit for 20" ;; esac
   [ "$limit" -ge 1 ] && [ "$limit" -le 100 ] || refuse "--limit must be an integer from 1 to 100" "Pass such a number, or drop --limit for 20"
+  # A linked worktree borrows the node but searches its own project files.
+  checkout=""
+  [ "$project" = 0 ] || checkout="$root"
   root=$(da_record_root "$root") || exit 1
   [ -d "$root/.agent" ] || refuse "$root/.agent does not exist" "Pass the folder that holds .agent/ as the last argument"
-  run_lookup "$root" "$query" "$limit" || exit 1
+  run_lookup "$root" "$query" "$limit" "$checkout" || exit 1
   exit 0 ;;
 new)
   slug=""

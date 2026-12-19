@@ -3,7 +3,7 @@
 Scaffolds a fact file and its `memory.md` index line as one operation. This is a two-place write that drifts when done by hand. The point of the script is to make that drift impossible, not just to detect it. (`status.sh`'s `REPAIR:` check does the detecting for facts written by hand.)
 
 ```
-Usage: memory.sh lookup --query <text> [--limit <n>] [root]
+Usage: memory.sh lookup --query <text> [--project] [--limit <n>] [root]
        memory.sh new --slug <slug> --title <title> --hook <hook> (--fact "…" | --file <path|->) \
          [--scope <project|package|root>] [--type <fact|reference>] [root]
        memory.sh supersede --slug <slug> (--fact "…" | --file <path|->) \
@@ -26,6 +26,8 @@ No size gate. Writes are never refused for length. `status.sh` flags outliers on
 `lookup` searches the initialized node's purpose, rules, memory index, fact files, and explicitly routed docs. The rules include manual `rules/learned.md` or generated `rules/learned/*.md` records. `docs/architecture.md` identifies the routed docs. It never scans the project generally or the user's home. The default limit is 20 and the accepted range is 1–100. When more matches exist, stdout remains records only and one stderr notice reports shown/total counts plus the larger `--limit` to try.
 
 Each result is `exact|overlap<TAB>.agent/path<TAB>version<TAB>excerpt`. Paths are project-relative, versions are Git object digests, and excerpts are single-line and capped at 240 characters. Case-insensitive phrase and identifier matches come first. The other results follow in order of how many distinct query words each file holds, then how many its best line holds. The excerpt is the line that matched best, and a fact's frontmatter is not searched. A plain word matches through its common English endings, so `backups` finds `backup`. A word holding a digit or punctuation, such as a path or a flag, matches only as written. Lookup counts all matches but batches version reads only for the selected files. No output means no canonical match. It does not grant permission to write.
+
+Add `--project` before writing something the project may already document. The search then also reads each [project source](docs.md#project-sources) an area guide links, and its paths have no `.agent/` prefix. On an equal match the project file comes first, so `--limit 1` returns it rather than a private note. A fact and its `memory.md` line share one result, as do a guide and its routing entry. When only the index line matched, the result names the fact and quotes that line. Only a fact's version is one that `supersede --expected` takes. When a linked source cannot be read, the call prints what it found, names the link on stderr and exits 1, because a missing answer then proves nothing.
 
 ## Superseding
 
