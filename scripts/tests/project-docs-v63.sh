@@ -29,7 +29,8 @@ for file in docs/archive/a.md .hidden/b.md node_modules/x/c.md CHANGELOG.md docs
 echo 'quokka marsupial' >"$tmp/outside.md"
 ln -s "$tmp/outside.md" docs/link.md
 bash .agent/scripts/docs.sh new --name payments --read-when "touching payments" >/dev/null
-g add -fA
+g add -A
+g add -f docs .hidden node_modules CHANGELOG.md
 g rm -q --cached docs/untracked.md
 g commit -qm project
 g clone -q "$project" "$tmp/clone"
@@ -47,9 +48,12 @@ check 'the overview says which answer holds only when both kinds are listed' \
 # No file can be written under this limit, as in a read-only sandbox.
 check 'topic search works where nothing can be written' test "$(ulimit -f 0; route 'chargeback replay' | rows)" = "$wanted"
 g worktree add -q -b other "$tmp/a worktree"
-printf '# Recovery\n\nThe replay window is twonewhours.\n' >"$tmp/a worktree/docs/recovery.md"
-check 'a linked worktree searches its own project docs' \
-  test "$(route twonewhours "$tmp/a worktree" | rows)$(route twonewhours | rows)" = 'PROJECT: docs/recovery.md:1 | Recovery'
+printf '# Recovery\n\nThe chargeback replay window is two hours.\n' >"$tmp/a worktree/docs/recovery.md"
+# The worktree has no private files, so the fact comes from the main checkout.
+check 'a linked worktree searches its own project docs beside the shared facts' \
+  test "$(route 'chargeback replay' "$tmp/a worktree" | rows)" = "${wanted/recovery.md:5 | Chargeback replay/recovery.md:1 | Recovery}"
+check 'lookup in a linked worktree reads its own project docs beside the shared facts' \
+  test "$(bash .agent/scripts/memory.sh lookup --query 'chargeback replay' "$tmp/a worktree" 2>/dev/null | cut -f2 | tail -n 2 | tr '\n' ' ')" = '.agent/memory/chargeback-replay.md docs/recovery.md:1 '
 
 row="project	docs/recovery.md:5	$(git hash-object docs/recovery.md)	Chargeback replay"
 check 'lookup lists a matching project doc after the node, outside its limit' \
