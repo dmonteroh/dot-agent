@@ -68,7 +68,11 @@ gone() { # rule text, how it left
   [ "$(bash "$idx" check --root "$n" 2>/dev/null)" = FRESH ] || fail "check is not FRESH after $2"
 }
 add_rule 'Paint the kerb before launch.'
-bash "$n/.agent/scripts/learn.sh" retire "$rule" --expected "$version" --enforced-by .agent/rules/contract.md "$n" >/dev/null 2>&1 || fail 'the rule was not retired'
+bash "$n/.agent/scripts/learn.sh" retire "$rule" --expected "$version" --enforced-by .agent/rules/contract.md "$n" >/dev/null 2>"$scratch/retire.err" || fail 'the rule was not retired'
+# Whoever removes a secret has to find every copy of it.
+while IFS= read -r copy; do
+  grep -qF "${copy##*/}" "$scratch/retire.err" || fail "retire left a copy it did not name: $copy"
+done < <(grep -rlF 'Paint the kerb' "$n/.agent/archive")
 gone 'Paint the kerb' 'it was retired'
 
 # A pull that removes the last record removes its directory too, because Git

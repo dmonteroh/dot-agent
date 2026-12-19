@@ -284,8 +284,9 @@ else
 fi
 
 if [ "$rules_changed" -eq 1 ] && [ "$indexes" = generated ] && [ -x "$main_node/scripts/index.sh" ]; then
-  "$main_node/scripts/index.sh" ensure --root "$root" >/dev/null 2>&1 \
+  index_err=$("$main_node/scripts/index.sh" ensure --root "$root" 2>&1 >/dev/null) \
     || printf 'not-applied\t.agent/indexes\tindex.sh ensure failed after the merge; run it by hand\n'
+  printf '%s\n' "$index_err" | grep 'kept a copy at' >&2
 fi
 [ "$conflicts" -eq 0 ] || exit 3
 exit 0

@@ -366,7 +366,7 @@ if learned_dir_active "$root"; then
     [ ! -d "$learned_agg" ] || fallback 'learned aggregate path is a directory'
     # Records lost by accident look like retired ones, and this file can be
     # the only place that still holds their text.
-    if ! learned_records_exist "$root" && printf '%s\n' "$agg_have" | grep -q '^- '; then
+    if ! learned_records_exist "$root" && [ -n "$agg_have" ]; then
       [ -f "$self_dir/runtime.sh" ] || fallback 'runtime.sh is missing, so the learned rules cannot be archived before they are cleared'
       # shellcheck source=runtime.sh
       . "$self_dir/runtime.sh"

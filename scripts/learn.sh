@@ -296,8 +296,9 @@ lrn_refresh_index() {
   [ "$(lrn_indexes_mode "$1")" = generated ] || return 0
   ri_idx="$1/.agent/scripts/index.sh"
   if [ -x "$ri_idx" ]; then
-    "$ri_idx" ensure --root "$1" >/dev/null 2>&1 \
+    ri_err=$("$ri_idx" ensure --root "$1" 2>&1 >/dev/null) \
       || echo "learn.sh: index refresh failed after the write — read $1/.agent/rules/ and $1/.agent/docs/ directly until it is fixed" >&2
+    printf '%s\n' "$ri_err" | grep 'kept a copy at' >&2
   else
     echo "learn.sh: no index.sh at $ri_idx to refresh the cache — read $1/.agent/rules/ and $1/.agent/docs/ directly" >&2
   fi
