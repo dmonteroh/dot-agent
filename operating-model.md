@@ -343,6 +343,8 @@ Use the [canonical entry point](#the-canonical-entry-point) for the node’s ind
 
 For each area, read matching facts and run `bash .agent/scripts/docs.sh route --query "task terms"`. Add `--paths` with known paths or `--base` for a diff. The search covers document text, titles, hooks, headings and fact text. Follow the pointers to applicable catalogs, sections and gotchas. Use the complete `docs/architecture.md` table when scope is unclear, a catalog was omitted, or the words in the task differ from the project’s vocabulary. The [lookup guide](scripts/docs/docs.md#route-lookup) describes the ranking and output budget.
 
+When the project already documents something in its own Markdown, link that file from the matching guide as a [project source](scripts/docs/docs.md#project-sources). Search then finds the file where it lives, and nobody keeps a second copy in the node.
+
 Keep binding rules in the contract and learned rules. Put area-specific mechanics in the owning doc’s gotchas with a precise hook. Check that the ordinary words and file paths for that work reach it. A keyword miss must never waive a binding rule.
 
 ### Tracking modes

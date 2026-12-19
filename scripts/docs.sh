@@ -585,7 +585,13 @@ route)
 
   if [ -n "$query" ]; then
     node=$(da_node_dir "$root") || exit 1
+    project_root=$(da_root "$root") || exit 1
+    sources=$(da_project_sources "$root" "$node")
+    sources_rc=$?
+    case "$sources_rc" in 0|3) ;; *) exit 1 ;; esac
     (
+      # Project sources come first, so they lead a guide with the same score.
+      [ -z "$sources" ] || printf '%s\n' "$sources" | sed 's/^/PROJECT /'
       cd "$node" || exit 1
       for file in docs/*.md docs/*/*.md memory/*.md; do
         case "$file" in docs/architecture.md|docs/references/*|*/references/*) continue ;; esac
@@ -595,7 +601,7 @@ route)
         fi
         printf '%s\n' "$file"
       done
-    ) | (cd "$node" && QUERY="$query" awk -v explain="$explain" "$(da_stem_awk)"'
+    ) | (cd "$node" && QUERY="$query" PROJECT_ROOT="$project_root" awk -v explain="$explain" -v sources="${sources:+1}" -v skipped="$sources_rc" "$(da_stem_awk)"'
       BEGIN {
         filler = " a an the and or how what when why where which who do does did we i you my our is it to on of in for from at can could would should please not get me ok okay thanks now "
         words = split(ENVIRON["QUERY"], raw, /[[:space:]]+/)
@@ -619,8 +625,9 @@ route)
             ending[n] = "(^|[^a-z0-9_])" ending[n] "([^a-z0-9_]|$)"
           }
         }
-        remaining = 4000 - 250
-        offer("Paths relative to .agent/", "header")
+        # The closing lines name more kinds when project sources exist.
+        remaining = 4000 - (sources || skipped ? 350 : 250)
+        offer("Paths relative to .agent/" (sources ? ". PROJECT paths start at the project root" : ""), "header")
         if (explain) print "Distinct search terms: " n+0 >> "/dev/stderr"
       }
       function offer(text, kind, key) {
@@ -646,12 +653,23 @@ route)
         return hits * weight
       }
       {
-        file = $0
+        # A project source is evidence, so it has no hook and is never a catalog.
+        project = index($0, "PROJECT ") == 1
+        key = file = path = $0
+        if (project) {
+          guide = file
+          sub(/^[^\t]*\t/, "", guide)
+          sub(/\t.*/, "", key)
+          file = substr(key, 9)
+          path = ENVIRON["PROJECT_ROOT"] "/" file
+        }
         for (i in best) delete best[i]
         score = peak = row = section = 0
         hook = heading = label = fence = ""
-        scan(substr(file, index(file, "/")+1), 3, "path")
-        while ((rc = getline line < file) > 0) {
+        line = file
+        sub(project ? "^docs/" : "^[^/]*/", "", line)
+        scan(line, 3, "path")
+        while ((rc = getline line < path) > 0) {
           row++
           if (fence != "") {
             scan(line, 1, "body")
@@ -667,30 +685,31 @@ route)
             sub(/^ */, "", fence)
             continue
           }
-          if (file ~ /^docs\// && row <= 5 && hook == "" && line ~ /^<!-- Read when: .* -->$/) {
+          if (!project && file ~ /^docs\// && row <= 5 && hook == "" && line ~ /^<!-- Read when: .* -->$/) {
             hook = substr(line, 17, length(line) - 20)
             scan(hook, 3, "hook")
             continue
           }
-          if (line ~ /^## /) {
-            heading = substr(line, 4)
+          if (line ~ /^## / || (project && line ~ /^##+ /)) {
+            heading = line
+            sub(/^#+ /, "", heading)
             section = row
           }
-          strength = line ~ /^##? / ? scan(line, 3, "heading") : scan(line, 1, "body")
+          strength = (line ~ /^##? / || (project && line ~ /^#+ /)) ? scan(line, 3, "heading") : scan(line, 1, "body")
           if (strength > peak) {
             peak = strength
             at = section ? section : row
             label = heading
           }
         }
-        close(file)
+        close(path)
         if (rc < 0) exit 1
         if (explain) {
           fields["path"] = fields["hook"] = fields["heading"] = fields["body"] = 0
           for (i in best) fields[source[i]]++
-          why[file] = "score=" score " path=" fields["path"] " hook=" fields["hook"] " heading=" fields["heading"] " body=" fields["body"]
+          why[key] = (project ? "guide=" guide " " : "") "score=" score " path=" fields["path"] " hook=" fields["hook"] " heading=" fields["heading"] " body=" fields["body"]
         }
-        if (file ~ /^memory\//) {
+        if (!project && file ~ /^memory\//) {
           if (score) facts[score, ++nf[score]] = file
           next
         }
@@ -699,9 +718,9 @@ route)
           offer("CATALOG: " file " | " hook, "catalogs", file)
           next
         }
-        names[++count] = file
-        rank[file] = score
-        detail[file] = file (peak ? ":" at : "") " | " hook (label == "" ? "" : " | " label)
+        names[++count] = key
+        rank[key] = score
+        detail[key] = (project ? "PROJECT: " : "TOPIC: ") file (peak ? ":" at : "") (project ? "" : " | " hook) (label == "" ? "" : " | " label)
       }
       END {
         for (slot = 1; slot <= 6; slot++) {
@@ -709,7 +728,7 @@ route)
           for (j = 1; j <= count; j++)
             if (rank[names[j]] > rank[winner]) winner = names[j]
           if (!length(winner)) break
-          offer("TOPIC: " detail[winner], "topics", winner)
+          offer(detail[winner], winner ~ /^PROJECT / ? "project sources" : "topics", winner)
           rank[winner] = -1
         }
         for (s = 3*n; s > 0; s--)
@@ -721,6 +740,10 @@ route)
         other = "Other docs/ (including weaker matches):"
         for (j = 1; j <= count; j++) {
           if (rank[names[j]] < 0) continue
+          if (names[j] ~ /^PROJECT /) {
+            if (rank[names[j]]) omitted["project sources"]++
+            continue
+          }
           name = substr(names[j], 6)
           if (length(other) + length(name) + 2 <= remaining) {
             other = other " " name
@@ -728,6 +751,10 @@ route)
           } else omitted["names"]++
         }
         if (shown) print other
+        if (skipped) {
+          printf "Some project sources were not searched, as the errors say. "
+          incomplete = 1
+        }
         for (kind in omitted) {
           printf "%d %s omitted. ", omitted[kind], kind
           if (explain) print omitted[kind], kind, "omitted" >> "/dev/stderr"

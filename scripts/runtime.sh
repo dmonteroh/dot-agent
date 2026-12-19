@@ -656,3 +656,116 @@ da_doc_citations() {
     }
   ' "$1"
 }
+
+# da_project_sources ROOT NODE: the project Markdown that NODE's area guides
+# open to search, one "<path><TAB><guide>:<line>" per file, sorted by path.
+# A guide opens a file with a bullet of its own:
+#   - Project source [Payment recovery](../../docs/recovery.md)
+# Paths resolve in ROOT, so a linked worktree that borrows its node still
+# searches its own files. Each link it cannot use is named on stderr, and the
+# call then returns 3 with the rest printed. Returns 2 when it cannot look.
+da_project_sources() {
+  [ "$#" -eq 2 ] || { echo "runtime.sh: da_project_sources needs a root and a node directory" >&2; return 2; }
+  local root file found kind path from entry tracked=$'\n' conflicted=$'\n' part rest why rc=0
+  local -a guides=() paths=() froms=()
+  root=$(da_root "$1") || return 2
+  for file in "$2"/docs/*.md "$2"/docs/*/*.md; do
+    case "${file#"$2"/docs/}" in architecture.md|references/*|archive/*) continue ;; esac
+    [ -f "$file" ] && [ ! -L "$file" ] && guides+=("$file")
+  done
+  [ "${#guides[@]}" -gt 0 ] || return 0
+  found=$(set -o pipefail; printf '%s\n' "${guides[@]}" | DA_NODE="$2" awk '
+    BEGIN { while ((getline path < "-") > 0) ARGV[ARGC++] = path }
+    FNR == 1 {
+      guide = substr(FILENAME, length(ENVIRON["DA_NODE"]) + 2)
+      fence = ""
+      incm = 0
+    }
+    { sub(/\r$/, "") }
+    fence != "" {
+      if (match($0, /^ *(`+|~+)[ \t]*$/)) {
+        marker = $0
+        gsub(/[ \t]/, "", marker)
+        if (index(marker, fence) == 1) fence = ""
+      }
+      next
+    }
+    incm { if (/-->/) incm = 0; next }
+    match($0, /^ *(```+|~~~+)/) { fence = substr($0, 1, RLENGTH); sub(/^ */, "", fence); next }
+    /<!--/ { if ($0 !~ /-->/) incm = 1; next }
+    /^- Project source \[/ {
+      from = guide ":" FNR
+      if ($0 !~ /^- Project source \[[^]]+\]\([^()]+\)[ \t]*$/) { print "bad\t-\t" from "\tis not one plain Markdown link"; next }
+      target = $0
+      sub(/^[^]]*\]\(/, "", target)
+      sub(/\)[ \t]*$/, "", target)
+      if (target ~ /[[:cntrl:][:space:]%?#:\\"<>]/ || target ~ /^\// || target !~ /[^\/]\.md$/) {
+        print "bad\t-\t" from "\tis not a plain relative path to a .md file"
+        next
+      }
+      depth = split(".agent/" guide, at, "/") - 1
+      steps = split(target, step, "/")
+      outside = 0
+      for (i = 1; i <= steps; i++) {
+        if (step[i] == "" || step[i] == ".") continue
+        if (step[i] != "..") at[++depth] = step[i]
+        else if (depth) depth--
+        else outside = 1
+      }
+      if (outside) { print "bad\t-\t" from "\tleaves the project"; next }
+      path = at[1]
+      closed = (at[1] == ".agent")
+      for (i = 1; i <= depth; i++) {
+        if (i > 1) path = path "/" at[i]
+        if (at[i] == ".git" || (at[i] == "archive" && i < depth)) closed = 1
+      }
+      if (closed) { print "bad\t-\t" from "\tis in .agent/, .git/ or an archive folder"; next }
+      if (!seen[path]++) print "ok\t" path "\t" from
+    }
+  ' | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2) || {
+    echo "runtime.sh: could not read the area guides in $2/docs. Check that they are readable, then run this call again" >&2
+    return 2
+  }
+  [ -n "$found" ] || return 0
+  while IFS=$'\t' read -r kind path from why; do
+    if [ "$kind" = ok ]; then
+      paths+=("$path")
+      froms+=("$from")
+    else
+      rc=3
+      da_refuse "the project source at $from $why, so it was not searched" "Fix that link, or remove the words Project source" || :
+    fi
+  done <<<"$found"
+  [ "${#paths[@]}" -gt 0 ] || return "$rc"
+  # Git answers once for every path: a regular file, and not one in conflict.
+  while IFS= read -r -d '' entry; do
+    path=${entry#*$'\t'}
+    case "${entry%%$'\t'*}" in
+    100*' 0') tracked+="$path"$'\n' ;;
+    *' '[123]) conflicted+="$path"$'\n' ;;
+    esac
+  done < <(git --literal-pathspecs -C "$root" ls-files -s -z -- "${paths[@]}" 2>/dev/null)
+  for kind in "${!paths[@]}"; do
+    path=${paths[$kind]}
+    why=
+    case "$conflicted" in *$'\n'"$path"$'\n'*) why="has an unresolved merge" ;; esac
+    if [ -z "$why" ]; then
+      case "$tracked" in *$'\n'"$path"$'\n'*) ;; *) why="is not a file Git tracks here" ;; esac
+    fi
+    part=$root
+    rest=$path
+    while [ -z "$why" ] && [ -n "$rest" ]; do
+      part+="/${rest%%/*}"
+      [ ! -L "$part" ] || why="is behind a symbolic link"
+      case "$rest" in */*) rest=${rest#*/} ;; *) rest= ;; esac
+    done
+    [ -n "$why" ] || { [ -f "$root/$path" ] && [ -r "$root/$path" ]; } || why="is missing from this checkout"
+    if [ -n "$why" ]; then
+      rc=3
+      da_refuse "the project source at ${froms[$kind]} $why, so $path was not searched" "Fix the file or the link, or remove the words Project source" || :
+    else
+      printf '%s\t%s\n' "$path" "${froms[$kind]}"
+    fi
+  done
+  return "$rc"
+}
