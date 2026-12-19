@@ -245,18 +245,29 @@ run_lookup() {
 
   rl_n=0
   rl_total=$(wc -l <"$lookup_hits" | tr -d '[:space:]') || return 1
+  local versions version i
+  local -a paths=() hits=() excerpts=() kinds=()
   for rl_kind in exact overlap; do
-    while IFS="$(printf '\t')" read -r rl_hit_kind rl_file rl_excerpt; do
+    while IFS=$'\t' read -r rl_hit_kind rl_file rl_excerpt; do
       [ "$rl_hit_kind" = "$rl_kind" ] || continue
-      rl_rel="$rl_file"
-      rl_abs="$rl_root/$rl_rel"
-      if [ "$rl_n" -lt "$rl_limit" ]; then
-        rl_version=$(digest_file "$rl_abs") || return 1
-        printf '%s\t%s\t%s\t%s\n' "$rl_kind" "$rl_rel" "$rl_version" "$rl_excerpt"
-        rl_n=$((rl_n + 1))
-      fi
+      paths+=("$rl_root/$rl_file")
+      hits+=("$rl_file")
+      excerpts+=("$rl_excerpt")
+      kinds+=("$rl_kind")
+      rl_n=$((rl_n+1))
+      [ "$rl_n" -lt "$rl_limit" ] || break 2
     done <"$lookup_hits"
   done
+  if [ "$rl_n" -gt 0 ]; then
+    versions=$(da_hash_files "${paths[@]}") || return 1
+    i=0
+    while IFS= read -r version; do
+      [ -n "$version" ] && [ "$i" -lt "$rl_n" ] || return 1
+      printf '%s\t%s\t%s\t%s\n' "${kinds[$i]}" "${hits[$i]}" "$version" "${excerpts[$i]}"
+      i=$((i+1))
+    done <<<"$versions"
+    [ "$i" -eq "$rl_n" ] || return 1
+  fi
   if [ "$rl_total" -gt "$rl_n" ]; then
     if [ "$rl_n" -ge 100 ]; then
       echo "memory.sh: lookup showed $rl_n of $rl_total matches; refine --query to see omitted matches (--limit maximum is 100)" >&2

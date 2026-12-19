@@ -169,13 +169,22 @@ da__line() {
   done
 }
 
-# Keep consecutive regular files in discovery order. Each hash belongs to the
-# path at the same position, including when xargs splits a long argument list.
+# Bound direct argv size. xargs can split longer lists without losing path order.
+da_hash_files() {
+  [ "$#" -gt 0 ] || return 0
+  local LC_ALL=C IFS=' '
+  local paths="$*"
+  if [ "${#paths}" -lt 65536 ]; then
+    git hash-object --no-filters -- "$@"
+  else
+    (set -o pipefail; printf '%s\0' "$@" | xargs -0 git hash-object --no-filters --)
+  fi
+}
+
 da__flush_files() {
   local hashes hash rel mode i=0
   [ "${#files[@]}" -gt 0 ] || return 0
-  hashes=$(set -o pipefail
-    printf '%s\0' "${files[@]}" | xargs -0 git hash-object --no-filters --) || return 1
+  hashes=$(da_hash_files "${files[@]}") || return 1
   while IFS= read -r hash; do
     [ "$i" -lt "${#files[@]}" ] && [ -n "$hash" ] || return 1
     rel=${files[$i]#"$root"/}
@@ -217,7 +226,7 @@ da__hash_paths() {
       files+=("$root/$rel")
       if [ -x "$root/$rel" ]; then modes+=(1); else modes+=(0); fi
       # Bound memory and the wait between classifying a file and opening it.
-      if [ "${#files[@]}" -ge 128 ]; then da__flush_files || return 1; fi
+      if [ "${#files[@]}" -ge 256 ]; then da__flush_files || return 1; fi
       continue
     fi
     da__flush_files || return 1
@@ -283,7 +292,7 @@ da_fingerprint() {
           *) echo "runtime.sh: unresolved index stage for: $da_fp_path" >&2; da_fp_rc=1; break ;;
         esac
         da__excluded_path "$da_fp_root" "$da_fp_path" && continue
-        printf 'I\0%s\0%s\0' "$da_fp_meta" "$da_fp_path" >>"$da_fp_tmp"
+        printf 'I\0%s\0%s\0' "$da_fp_meta" "$da_fp_path" || { da_fp_rc=1; break; }
         case "$da_fp_meta" in
           160000\ *)
             da_fp_sub_probe=$da_fp_path
@@ -301,7 +310,7 @@ da_fingerprint() {
             if [ "$da_fp_sub_symlink" -eq 1 ]; then
               # da__hash_paths records the exact link boundary later.  This
               # marker makes explicit that no repository beyond it was read.
-              printf 'SL\0%s\0' "$da_fp_path" >>"$da_fp_tmp"
+              printf 'SL\0%s\0' "$da_fp_path" || { da_fp_rc=1; break; }
             elif [ -d "$da_fp_root/$da_fp_path" ]; then
               da_fp_sub_root=$(da_root "$da_fp_root/$da_fp_path") || { da_fp_rc=1; break; }
               da_fp_sub_top=$(git -C "$da_fp_sub_root" rev-parse --show-toplevel 2>/dev/null || :)
@@ -313,7 +322,7 @@ da_fingerprint() {
                   trap - EXIT HUP INT TERM
                   da_fingerprint "$da_fp_sub_root" ${da_fp_lines:+"$da_fp_lines.sub"}
                 ) || { da_fp_rc=1; break; }
-                printf 'SR\0%s\0%s\0' "$da_fp_path" "$da_fp_sub_digest" >>"$da_fp_tmp"
+                printf 'SR\0%s\0%s\0' "$da_fp_path" "$da_fp_sub_digest" || { da_fp_rc=1; break; }
                 if [ -n "$da_fp_lines" ]; then
                   da__line "$da_fp_path" submodule "$(cat "$da_fp_lines.sub")"
                   printf '%s\n' "$REPLY" >>"$da_fp_lines" || { da_fp_rc=1; break; }
@@ -330,7 +339,7 @@ da_fingerprint() {
                   da_fp_rc=1
                   break
                 else
-                  printf 'SU\0%s\0' "$da_fp_path" >>"$da_fp_tmp"
+                  printf 'SU\0%s\0' "$da_fp_path" || { da_fp_rc=1; break; }
                 fi
               else
                 echo "runtime.sh: unsupported submodule boundary: $da_fp_path" >&2
@@ -338,11 +347,11 @@ da_fingerprint() {
                 break
               fi
             else
-              printf 'SU\0%s\0' "$da_fp_path" >>"$da_fp_tmp"
+              printf 'SU\0%s\0' "$da_fp_path" || { da_fp_rc=1; break; }
             fi
             ;;
         esac
-      done <"$da_fp_list"
+      done <"$da_fp_list" >>"$da_fp_tmp" || da_fp_rc=1
     fi
     if [ "$da_fp_rc" -eq 0 ]; then
       git -C "$da_fp_root" ls-files -co --exclude-standard -z >"$da_fp_list" || da_fp_rc=1

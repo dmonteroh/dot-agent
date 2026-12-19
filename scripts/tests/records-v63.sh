@@ -168,6 +168,13 @@ bounded=$("$here/scripts/memory.sh" lookup --query refund --limit 3 "$node" 2>"$
 printf '%s\n' "$bounded" | awk -F '\t' 'NF!=4 || $2 !~ /^\.agent\// || length($4)>240 {bad=1} END{exit bad}' && ok 'lookup returns bounded paths, versions, and excerpts' || bad 'lookup returns bounded paths, versions, and excerpts'
 grep -Eq 'lookup showed 3 of [4-9][0-9]* matches; rerun with --limit [4-9][0-9]*' "$bounded_err" && ok 'bounded lookup reports shown and total counts with a follow-up limit' || bad 'bounded lookup reports shown and total counts with a follow-up limit'
 
+printf 'mercury planet\n' >"$node/.agent/memory/aaa.md"
+printf 'mercury orbit\n' >"$node/.agent/memory/zzz.md"
+pair=$("$here/scripts/memory.sh" lookup --query 'mercury orbit' --limit 2 "$node")
+expected=$(printf 'exact\t.agent/memory/zzz.md\t%s\tmercury orbit\noverlap\t.agent/memory/aaa.md\t%s\tmercury planet' \
+  "$(printf 'mercury orbit\n' | git hash-object --stdin)" "$(printf 'mercury planet\n' | git hash-object --stdin)")
+[ "$pair" = "$expected" ] && ok 'lookup keeps versions aligned when an exact hit outranks earlier overlaps' || bad 'lookup reordered versions or lost the exact hit'
+
 separator_memory="$node/.agent/memory/separator-body.md"
 printf '\034.agent/memory/fabricated.md\n' >"$separator_memory"
 printf '%s\n' 'unique separator needle' >>"$separator_memory"
