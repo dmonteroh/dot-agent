@@ -191,6 +191,10 @@ best=$("$here/scripts/memory.sh" lookup --query 'how long do we keep backups' "$
   && ok 'lookup matches a word through its ending' || bad "lookup matches a word through its ending: $best"
 [ -z "$("$here/scripts/memory.sh" lookup --query 'project scope' "$ranked" 2>/dev/null)" ] \
   && ok 'lookup does not match a fact on its frontmatter' || bad 'lookup does not match a fact on its frontmatter'
+printf -- '---\ndate: 2026-01-01\n---\n\nDo not release on Friday, it is not supported.\n' >"$ranked/.agent/memory/b-friday.md"
+printf 'CHANGELOG.md holds the notes for customers.\n' >"$ranked/.agent/memory/c-changelog.md"
+best=$("$here/scripts/memory.sh" lookup --query 'noted' "$ranked" 2>/dev/null | cut -f2)
+[ "$best" = .agent/memory/c-changelog.md ] && ok 'an ending never turns one word into another' || bad "an ending never turns one word into another: $best"
 "$here/scripts/memory.sh" new --slug timeout --title Timeout --hook sessions --fact 'The session timeout is 30 minutes.' "$ranked" >/dev/null
 near=$("$here/scripts/memory.sh" new --slug expiry --title Expiry --hook expiry --fact 'Session timeouts are 10 minutes.' "$ranked")
 printf '%s\n' "$near" | grep -qxF 'NEAR: memory/timeout.md says: The session timeout is 30 minutes.' && [ "$(printf '%s\n' "$near" | grep -c 'says:')" -eq 1 ] \

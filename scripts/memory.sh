@@ -46,7 +46,7 @@ terms_awk="$(da_stem_awk)"'
     n=split(s,t," ")
     for(i=1;i<=n;i++) {
       gsub(/^[.\/-]+|[.\/-]+$/,"",t[i])
-      if(length(t[i])>2 && t[i] !~ /^(the|and|for|with|from|this|that|when|read|how|what|why|where|which|who|does|did|you|our|are|was|were|can|could|would|should|please|get|its|has|have|had|but)$/) a[stem(t[i])]=1
+      if(length(t[i])>2 && t[i] !~ /^(the|and|for|with|from|this|that|when|read|how|what|why|where|which|who|does|did|you|our|are|was|were|can|could|would|should|please|get|its|not|has|have|had|but)$/) a[stem(t[i])]=1
     }
   }
 '
@@ -244,7 +244,8 @@ run_lookup() {
       }
       if (front) next
     }
-    front { if ($0=="---") front=0; next }
+    # Frontmatter left open ends at the first line that is not a field.
+    front { if ($0=="---") { front=0; next } if ($0 ~ /^[[:alpha:]_-]+:/) next; front=0 }
     file==".agent/memory.md" && /^<!--/ { next }
     {
       if(index(tolower($0),tolower(query))) { exact=1; if(exact_excerpt=="") exact_excerpt=clean($0) }
@@ -321,7 +322,7 @@ near_facts() { # $1 memory directory, $2 the new fact file
       for (k in own) delete own[k]
       if (front) next
     }
-    front { if ($0=="---") front=0; next }
+    front { if ($0=="---") { front=0; next } if ($0 ~ /^[[:alpha:]_-]+:/) next; front=0 }
     {
       if (text=="" && $0 !~ /^[[:space:]]*$/) { text=$0; gsub(/[[:space:]]+/," ",text); text=substr(text,1,160) }
       if (files==1) terms($0,mine); else terms($0,own)

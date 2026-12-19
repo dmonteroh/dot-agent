@@ -597,7 +597,7 @@ route)
       done
     ) | (cd "$node" && QUERY="$query" awk -v explain="$explain" "$(da_stem_awk)"'
       BEGIN {
-        filler = " a an the and or how what when why where which who do does did we i you my our is it to on of in for from at can could would should please get me ok okay thanks now "
+        filler = " a an the and or how what when why where which who do does did we i you my our is it to on of in for from at can could would should please not get me ok okay thanks now "
         words = split(ENVIRON["QUERY"], raw, /[[:space:]]+/)
         for (i = 1; i <= words; i++) {
           t = raw[i]
@@ -614,6 +614,7 @@ route)
             base[n] = stem(t)
             ending[n] = base[n]
             if (sub(/y$/, "", base[n])) ending[n] = base[n] "(y|ys|ies|ied|ying)"
+            else if (sub(/e$/, "", base[n])) ending[n] = base[n] "(e|es|ed|ing)"
             else ending[n] = ending[n] "(e|s|es|ed|ing)?"
             ending[n] = "(^|[^a-z0-9_])" ending[n] "([^a-z0-9_]|$)"
           }

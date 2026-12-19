@@ -606,11 +606,14 @@ da_stem_awk() {
     b = ""
     if (w ~ /ing$/) b = substr(w, 1, length(w) - 3)
     else if (w ~ /ed$/) b = substr(w, 1, length(w) - 2)
+    # "noted" comes from "note", so a short remnant gets its e back. Without
+    # it, "notes" would find every "not".
+    if (b ~ /^[^aeiou][aeiouy][^aeiouwxy]$/) return b "e"
     if (length(b) >= 3 && b ~ /[aeiouy]/) {
       w = b
       if (length(w) > 3 && w ~ /(bb|dd|ff|gg|mm|nn|pp|rr|tt)$/) w = substr(w, 1, length(w) - 1)
     }
-    if (length(w) > 3 && w ~ /e$/) w = substr(w, 1, length(w) - 1)
+    if (length(w) > 4 && w ~ /e$/) w = substr(w, 1, length(w) - 1)
     return w
   }
 EOF
