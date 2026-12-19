@@ -33,7 +33,7 @@ put() { # $1: path — a Markdown file there
   printf '# File\n' >"$1"
 }
 audit() { out=$(bash "$repo_root/scripts/links.sh" "$@" 2>&1); }
-broken() { printf '%s\n' "$out" | grep -qF "cites $1 — no such file"; }
+broken() { grep -qF "cites $1 — no such file" <<<"$out"; }
 resolves() { ! broken "$1"; }
 
 p="$tmp/my proj"
@@ -85,7 +85,7 @@ check "a submodule's files resolve" 'resolves in-sub.md && resolves deep-sub.md'
 check "a linked worktree's files do not resolve" 'broken in-worktree.md'
 check "a nested checkout's files do not resolve" 'broken in-nested.md'
 check "an ignored node's own files are still walked" \
-  'resolves node-ref.md && printf "%s\n" "$out" | grep -qF "ORPHAN: docs/x.md"'
+  'resolves node-ref.md && grep -qF "ORPHAN: docs/x.md" <<<"$out"'
 check "a name held nowhere is broken" 'broken nowhere.md'
 from_abs=$out
 out=$(cd "$p" && bash "$repo_root/scripts/links.sh" 2>&1)
@@ -93,7 +93,7 @@ check "the root given as . reports the same" '[ "$out" = "$from_abs" ]'
 g "$p" add -A 2>/dev/null
 audit "$p"
 check "a linked worktree added to the index by mistake does not resolve" \
-  'g "$p" ls-files -s | grep -q "^160000 .*\.wt/w1$" && broken in-worktree.md'
+  'g "$p" ls-files -s | grep "^160000 .*\.wt/w1$" >/dev/null && broken in-worktree.md'
 
 sub="$tmp/mono/pkg/app"
 node "$sub" here.md elsewhere.md ignored.md
