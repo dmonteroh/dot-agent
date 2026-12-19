@@ -292,61 +292,53 @@ fi
 stamp_of() { # the doc's Checked stamp, from its opening lines
   head -n 5 "$1" | sed -n 's/^<!-- Checked: \(.*\) -->$/\1/p' | head -n 1
 }
+# Both functions below answer in REPLY, because they run once per cited word
+# and a subshell for each made the audit take minutes on a large node.
+phys_in="" phys_out=""
 project_path() { # $1 a cited path, $2 the citing doc's directory: the project-relative path, or nothing
-  pp_c=${1#./}
-  [ -n "$pp_c" ] || return 0
-  for pp_base in "$root" "$2"; do
-    pp_t="$pp_base/$pp_c"
-    [ -e "$pp_t" ] || continue
-    if [ -d "$pp_t" ]; then
+  local c=${1#./} base t dir p
+  REPLY=""
+  [ -n "$c" ] || return 0
+  for base in "$root" "$2"; do
+    t="$base/$c"
+    [ -e "$t" ] || continue
+    if [ -d "$t" ]; then
       # A bare word such as `src` is prose, not a cited directory.
-      case "$pp_c" in */*) ;; *) return 0 ;; esac
-      pp_p=$(cd "$pp_t" 2>/dev/null && pwd -P) || continue
+      case "$c" in */*) ;; *) return 0 ;; esac
+      dir=$t
     else
-      pp_p=$(cd "$(dirname "$pp_t")" 2>/dev/null && pwd -P) || continue
-      pp_p="$pp_p/${pp_t##*/}"
+      dir=${t%/*}
     fi
-    case "$pp_p" in "$root_phys"/*) ;; *) continue ;; esac
-    pp_rel=${pp_p#"$root_phys"/}
-    case "$pp_rel" in .agent | .agent/* | .git | .git/*) return 0 ;; esac
-    [ -d "$pp_t" ] && pp_rel="$pp_rel/"
-    printf '%s\n' "$pp_rel"
+    if [ "$dir" != "$phys_in" ]; then
+      phys_out=$(cd "$dir" 2>/dev/null && pwd -P) || { phys_in=""; continue; }
+      phys_in=$dir
+    fi
+    p=$phys_out
+    [ -d "$t" ] || p="$p/${t##*/}"
+    case "$p" in "$root_phys"/*) ;; *) continue ;; esac
+    p=${p#"$root_phys"/}
+    case "$p" in .agent | .agent/* | .git | .git/*) return 0 ;; esac
+    [ -d "$t" ] && p="$p/"
+    REPLY=$p
     return 0
   done
 }
 
-# A cited path that no longer exists is checked against the tree at the
-# stamp: if it was a project path then, it was removed or renamed since, the
-# worst drift a doc can carry. Only a path git held at the stamp counts, so
-# an arbitrary backticked word is never reported.
-gone_path() { # $1 a cited path, $2 the citing doc's directory, $3 the stamp: the project-relative path, or nothing
-  gp_c=${1#./}
-  gp_c=${gp_c%/}
-  case "$gp_c" in '' | /* | *[[:space:]]*) return 0 ;; esac
-  gp_docdir=${2#"$root"/}
-  gp_docdir=${gp_docdir#./}
-  for gp_try in "$gp_c" "$gp_docdir/$gp_c"; do
-    gp_n=$(printf '%s\n' "$gp_try" | awk -F/ '{
-      n = 0
-      for (i = 1; i <= NF; i++) {
-        if ($i == "" || $i == ".") continue
-        if ($i == "..") { if (n == 0) { print ""; exit } n--; continue }
-        part[++n] = $i
-      }
-      out = part[1]; for (i = 2; i <= n; i++) out = out "/" part[i]
-      print out
-    }')
-    case "$gp_n" in '' | .agent | .agent/* | .git | .git/*) continue ;; esac
-    [ ! -e "$root/$gp_n" ] || continue
-    gp_type=$(git -C "$root" cat-file -t "$3:$gp_n" 2>/dev/null) || continue
-    if [ "$gp_type" = tree ]; then
-      case "$1" in */*) ;; *) return 0 ;; esac
-      printf '%s/\n' "$gp_n"
-    else
-      printf '%s\n' "$gp_n"
-    fi
-    return 0
+flat_path() { # $1 a relative path: the same path without ., .. and empty parts, or nothing when it leaves the root
+  local rest="$1/" part out=""
+  REPLY=""
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    rest=${rest#*/}
+    case "$part" in
+    '' | .) ;;
+    ..)
+      [ -n "$out" ] || return 0
+      case "$out" in */*) out=${out%/*} ;; *) out="" ;; esac ;;
+    *) out="${out:+$out/}$part" ;;
+    esac
   done
+  REPLY=$out
 }
 
 docfiles=()
@@ -397,54 +389,141 @@ if [ "${#stamped[@]}" -gt 0 ]; then
     echo "links.sh: ${#stamped[@]} docs carry a Checked stamp, but $root is not a git repository with commits — drift check skipped"
     exit 0
   fi
-  stale=0
+  tab=$'\t'
+  prefix=$(git -C "$root" rev-parse --show-prefix)
+
+  # A squash or rebase merge leaves the stamped commit behind. The commit that
+  # brought the stamp into this history stands in for it, so later changes are
+  # still seen. A shallow clone cannot tell which commit that was.
+  bases=()
+  shallow=""
   for i in "${!stamped[@]}"; do
-    d=${stamped[$i]}
-    rel=${d#"$agent"/}
     stamp=${stamps[$i]}
-    known=1
-    case "$stamp" in *[!0123456789abcdef]*) known=0 ;; esac
-    if [ "$known" -eq 1 ]; then
-      git -C "$root" rev-parse --verify --quiet "$stamp^{commit}" >/dev/null 2>&1 || known=0
-    fi
-    if [ "$known" -eq 0 ]; then
-      echo "links.sh: $rel is stamped at $stamp, which is not a commit in this repository — re-read the code it cites, then restamp it with docs.sh check"
-      continue
-    fi
-    # A commit that also changed the doc is not counted: the doc moved with
-    # the code, which is what restamping in the same change records.
-    doc_commits=$(git -C "$root" --literal-pathspecs log --format=%H "$stamp..HEAD" -- ".agent/$rel" 2>/dev/null | tr '\n' ' ')
+    bases[i]=""
+    case "$stamp" in '' | *[!0123456789abcdef]*) continue ;; esac
+    if [ "$i" -gt 0 ] && [ "$stamp" = "${stamps[$((i - 1))]}" ]; then bases[i]=${bases[$((i - 1))]}; continue; fi
+    bases[i]=$(git -C "$root" rev-parse --verify --quiet "$stamp^{commit}" 2>/dev/null) && continue
+    [ -n "$shallow" ] || shallow=$(git -C "$root" rev-parse --is-shallow-repository)
+    [ "$shallow" = false ] || continue
+    bases[i]=$(git -C "$root" log --reverse --no-renames --format=%H -S"<!-- Checked: $stamp -->" -- .agent/docs 2>/dev/null | head -n 1)
+  done
+
+  # One record per citation: doc number, order, kind, path. Kind P is a path
+  # that exists. Kind G is a word that does not, kept when Git held it at the
+  # stamp: it was removed or renamed since, the worst drift a doc can carry.
+  order=0
+  for i in "${!stamped[@]}"; do
+    [ -n "${bases[$i]}" ] || continue
+    d=${stamped[$i]}
     dir=${d%/*}
-    seen=$'\n'
+    docdir=${dir#"$root"/}
+    docdir=${docdir#./}
     while IFS= read -r cand; do
       [ -n "$cand" ] || continue
-      path=$(project_path "$cand" "$dir")
-      gone=0
-      if [ -z "$path" ]; then
-        path=$(gone_path "$cand" "$dir" "$stamp")
-        [ -n "$path" ] || continue
-        gone=1
+      order=$((order + 1))
+      project_path "$cand" "$dir"
+      if [ -n "$REPLY" ]; then
+        printf '%s\t%s\tP\t%s\n' "$i" "$order" "$REPLY"
+        continue
       fi
-      case "$seen" in *$'\n'"$path"$'\n'*) continue ;; esac
-      seen="$seen$path"$'\n'
-      n=$(git -C "$root" --literal-pathspecs log --format=%H "$stamp..HEAD" -- "$path" 2>/dev/null \
-        | awk -v skip="$doc_commits" '
-            BEGIN { k = split(skip, s, " "); for (i = 1; i <= k; i++) moved[s[i]] = 1 }
-            NF && !($1 in moved) { c++ }
-            END { print c + 0 }
-          ')
-      [ "$n" -gt 0 ] || continue
-      if [ "$n" -eq 1 ]; then word=commit; else word=commits; fi
-      if [ "$gone" -eq 1 ]; then
-        echo "STALE: $rel cites $path, removed or renamed in $n $word since checked at $stamp"
-      else
-        echo "STALE: $rel cites $path, changed in $n $word since checked at $stamp"
-      fi
-      stale=$((stale + 1))
-    done <<EOF
-$(da_doc_citations "$d")
-EOF
-  done
+      c=${cand#./}
+      c=${c%/}
+      case "$c" in '' | /* | *[[:space:]]*) continue ;; esac
+      case "$cand" in */*) kind=G/ ;; *) kind=G ;; esac
+      for try in "$c" "$docdir/$c"; do
+        flat_path "$try"
+        case "$REPLY" in '' | .agent | .agent/* | .git | .git/*) continue ;; esac
+        [ -e "$root/$REPLY" ] || printf '%s\t%s\t%s\t%s\n' "$i" "$order" "$kind" "$REPLY"
+      done
+    done < <(da_doc_citations "$d")
+  done >"$lists/cited"
+  : >"$lists/types"
+  while IFS=$tab read -r i order kind path; do
+    case "$kind" in G*) printf '%s:./%s\n' "${bases[$i]}" "$path" ;; esac
+  done <"$lists/cited" >"$lists/asked"
+  [ ! -s "$lists/asked" ] || git -C "$root" cat-file --batch-check='%(objecttype)' <"$lists/asked" >"$lists/types" 2>/dev/null
+  awk -F '\t' -v types="$lists/types" '
+    {
+      path = $4
+      if ($3 != "P") {
+        if ((getline type < types) <= 0) exit
+        if (type !~ /^(blob|tree|commit)$/ || $2 == found) next
+        found = $2
+        if (type == "tree") { if ($3 == "G") next; path = path "/" }
+      }
+      if (!seen[$1, path]++) print $1 "\t" ($3 == "P" ? "P" : "G") "\t" path
+    }
+  ' "$lists/cited" >"$lists/paths"
+
+  # Read history once. --full-history keeps Git from dropping a merged branch
+  # whose result matches the other side, so every commit that changed a path
+  # counts, and -c lists what a merge itself changed.
+  : >"$lists/log"
+  : >"$lists/after"
+  if [ -s "$lists/paths" ]; then
+    for base in "${bases[@]}"; do [ -z "$base" ] || printf '%s\n' "$base"; done | sort -u >"$lists/bases"
+    bottom=$(xargs git -C "$root" merge-base --octopus HEAD <"$lists/bases" 2>/dev/null)
+    {
+      printf 'HEAD\n'
+      [ -z "$bottom" ] || printf '^%s\n' "$bottom"
+      printf -- '--\n'
+      cut -f3 "$lists/paths" | sort -u
+      for i in "${!stamped[@]}"; do printf '.agent/%s\n' "${stamped[$i]#"$agent"/}"; done
+    } >"$lists/query"
+    git -C "$root" --literal-pathspecs -c diff.relative=false -c log.showSignature=false -c log.follow=false \
+      log --stdin --full-history --no-renames -c --name-only -z --format='%x01%H' <"$lists/query" 2>/dev/null \
+      | tr '\0' '\n' >"$lists/log"
+    while IFS= read -r base; do
+      printf '\001%s\n' "$base"
+      git -C "$root" rev-list "$base..HEAD"
+    done <"$lists/bases" >"$lists/after"
+  fi
+
+  for i in "${!stamped[@]}"; do
+    printf '%s\t%s\t%s\t%s\n' "$i" "${stamped[$i]#"$agent"/}" "${stamps[$i]}" "${bases[$i]}"
+  done >"$lists/stamped"
+  PREFIX=$prefix awk -F '\t' '
+    BEGIN { prefix = ENVIRON["PREFIX"]; mark = sprintf("%c", 1) }
+    FILENAME ~ /\/paths$/ { wanted[$3] = 1; cites[$1, ++count[$1]] = $3; gone[$1, $3] = ($2 == "G"); next }
+    FILENAME ~ /\/after$/ {
+      if (substr($0, 1, 1) == mark) base = substr($0, 2); else after[base, $0] = 1
+      next
+    }
+    FILENAME ~ /\/log$/ {
+      if ($0 == "") next
+      if (substr($0, 1, 1) == mark) { commit = substr($0, 2); next }
+      name = $0
+      if (prefix != "") { if (index(name, prefix) != 1) next; name = substr(name, length(prefix) + 1) }
+      changed[commit, name] = 1
+      hit(name)
+      hit(name "/")
+      while (match(name, /\/[^\/]*$/)) { name = substr(name, 1, RSTART - 1); hit(name "/") }
+      next
+    }
+    function hit(path) {
+      if ((path in wanted) && last[path] != commit) { last[path] = commit; hits[path] = hits[path] " " commit }
+    }
+    {
+      if ($4 == "") {
+        print "links.sh: " $2 " is stamped at " $3 ", which is not a commit in this repository — re-read the code it cites, then restamp it with docs.sh check"
+        next
+      }
+      for (j = 1; j <= count[$1]; j++) {
+        path = cites[$1, j]
+        n = 0
+        m = split(hits[path], commits, " ")
+        for (k = 1; k <= m; k++)
+          # A commit that also changed the doc is not counted: the doc moved
+          # with the code, which is what restamping in the same change records.
+          if ((($4, commits[k]) in after) && !((commits[k], ".agent/" $2) in changed)) n++
+        if (!n) continue
+        print "STALE: " $2 " cites " path ", " (gone[$1, path] ? "removed or renamed" : "changed") " in " n (n == 1 ? " commit" : " commits") " since checked at " $3
+      }
+    }
+  ' "$lists/paths" "$lists/after" "$lists/log" "$lists/stamped" >"$lists/report" \
+    || da_refuse "could not compare the docs with Git history" "Check that the temporary folder is writable, then run this call again" || exit
+  cat "$lists/report"
+  stale=$(grep -c '^STALE: ' "$lists/report")
   if [ "$stale" -eq 0 ]; then
     echo "links.sh: drift check — ${#stamped[@]} stamped docs, $unstamped unstamped, no cited project path changed since its stamp"
   else

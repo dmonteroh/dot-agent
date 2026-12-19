@@ -269,6 +269,46 @@ out=$(bash "$repo_root/scripts/links.sh" "$bare" 2>&1)
 check "a node with no stamp prints nothing from the drift pass" \
   '! printf "%s\n" "$out" | grep -qE "drift|Checked|STALE"'
 
+# A squash merge leaves the stamped commit behind. Only a clone shows it: the
+# repository that made the branch still holds the commit.
+hist="$tmp/hist"
+h() { git -C "$hist" -c user.email=test@example.invalid -c user.name=test "$@"; }
+mkdir -p "$hist/pkg/.agent/docs" "$hist/pkg/src"
+h init -q
+h symbolic-ref HEAD refs/heads/trunk
+printf 'one\n' | tee "$hist/pkg/src/a.ts" "$hist/pkg/src/b.ts" >"$hist/pkg/src/c.ts"
+h add -A && h commit -qm base
+h checkout -qb feature
+printf 'two\n' >"$hist/pkg/src/a.ts"
+h commit -qam 'feature code'
+squashed=$(h rev-parse --short HEAD)
+printf '%s\n' '<!-- Read when: x -->' "<!-- Checked: $squashed -->" '# X' 'See `src/a.ts`, `src/b.ts` and `src/c.ts`.' >"$hist/pkg/.agent/docs/x.md"
+h add -A && h commit -qm 'feature doc'
+h checkout -q trunk
+h merge -q --squash feature >/dev/null && h commit -qm 'squash the feature'
+h branch -qD feature
+printf 'three\n' >"$hist/pkg/src/a.ts"
+h commit -qam 'later change'
+h mv pkg/src/b.ts pkg/src/moved.ts && h commit -qm 'later rename'
+git clone -q "file://$hist" "$tmp/hist-clone"
+out=$(bash "$repo_root/scripts/links.sh" "$tmp/hist-clone/pkg" 2>&1)
+check "a stamp lost in a squash merge still finds what changed after the merge, in a node below the repository root" \
+  '! git -C "$tmp/hist-clone" cat-file -e "$squashed" 2>/dev/null && [ "$(grep "^STALE:" <<<"$out")" = "STALE: docs/x.md cites src/a.ts, changed in 1 commit since checked at $squashed
+STALE: docs/x.md cites src/b.ts, removed or renamed in 1 commit since checked at $squashed" ]'
+
+# Merging a commit older than the stamp into a branch that lacked it changes
+# nothing the doc describes, though the merge differs from that branch.
+stamped_at=$(h rev-parse HEAD)
+h checkout -qb old "$(h rev-list --max-parents=0 HEAD)"
+printf 'old\n' >"$hist/pkg/src/c.ts"
+h commit -qam 'old line'
+h merge -q -m 'bring trunk in' trunk~1
+printf '%s\n' '<!-- Read when: x -->' "<!-- Checked: $stamped_at -->" '# X' 'See `src/a.ts` and `src/c.ts`.' >"$hist/pkg/.agent/docs/y.md"
+rm "$hist/pkg/.agent/docs/x.md"
+out=$(bash "$repo_root/scripts/links.sh" "$hist/pkg" 2>&1)
+check "a merge that only brings in the stamped content is not a change, and a commit on the merged side is" \
+  '[ "$(grep -c "^STALE:" <<<"$out")" = 1 ] && grep -q "^STALE: docs/y.md cites src/c.ts, changed in 1 commit since" <<<"$out"'
+
 # A linked worktree under the root is another checkout of the project: the
 # walk for project files leaves it out, so a file that exists only there does
 # not resolve a citation.

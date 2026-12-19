@@ -12,6 +12,7 @@ Design evolution of the `.agent/` operating model. Each version captures the rea
 - In generated mode, retiring the last learned rule clears it from `rules/learned.md` and the index pages. Both kept it before.
 - `memory.sh supersede`, `learn.sh revise`, `learn.sh retire`, and `absorb.sh records` keep the text they replace in `.agent/archive/replaced/`.
 - `track-shared` nodes commit `.agent/scripts/`, so a clone loads the node with no install step. `node.sh update` adds the `.gitignore` line. `memory.sh`, `log.sh` and `checkpoint.sh` create the private files on first use.
+- The `links.sh` drift check reads history once instead of once per citation. It follows a stamp through a squash merge and no longer counts merges that only carry the stamped content.
 - `memory.sh lookup` ranks by matching words, quotes the matching line and, like `docs.sh route --query`, matches words through their endings. `memory.sh new` names existing facts that resemble the new one.
 
 ## V6.3 (2026-11-27): Compact contracts and verified checkpoints
