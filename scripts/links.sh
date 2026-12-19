@@ -402,11 +402,19 @@ if [ "${#stamped[@]}" -gt 0 ]; then
     bases[i]=""
     case "$stamp" in '' | *[!0123456789abcdef]*) continue ;; esac
     if [ "$i" -gt 0 ] && [ "$stamp" = "${stamps[$((i - 1))]}" ]; then bases[i]=${bases[$((i - 1))]}; continue; fi
-    bases[i]=$(git -C "$root" rev-parse --verify --quiet "$stamp^{commit}" 2>/dev/null) && continue
+    bases[i]=$(git -C "$root" rev-parse --verify --quiet "$stamp^{commit}" 2>/dev/null) || bases[i]=""
+    if [ -n "${bases[$i]}" ] && git -C "$root" merge-base --is-ancestor "${bases[$i]}" HEAD 2>/dev/null; then continue; fi
     [ -n "$shallow" ] || shallow=$(git -C "$root" rev-parse --is-shallow-repository)
     [ "$shallow" = false ] || continue
-    bases[i]=$(git -C "$root" log --reverse --no-renames --format=%H -S"<!-- Checked: $stamp -->" -- .agent/docs 2>/dev/null | head -n 1)
+    found=$(git -C "$root" -c log.showSignature=false log --reverse --no-renames --format=%H -S"<!-- Checked: $stamp -->" -- .agent/docs 2>/dev/null | head -n 1)
+    bases[i]=${found:-${bases[$i]}}
   done
+
+  # macOS can spell an accented file name in two ways. Git stores the composed
+  # one there, so every name this pass compares is composed first.
+  compose='cat'
+  if [ "$(git -C "$root" config --get core.precomposeunicode 2>/dev/null)" = true ] \
+    && printf x | iconv -f UTF-8-MAC -t UTF-8 >/dev/null 2>&1; then compose='iconv -c -f UTF-8-MAC -t UTF-8'; fi
 
   # One record per citation: doc number, order, kind, path. Kind P is a path
   # that exists. Kind G is a word that does not, kept when Git held it at the
@@ -436,7 +444,7 @@ if [ "${#stamped[@]}" -gt 0 ]; then
         [ -e "$root/$REPLY" ] || printf '%s\t%s\t%s\t%s\n' "$i" "$order" "$kind" "$REPLY"
       done
     done < <(da_doc_citations "$d")
-  done >"$lists/cited"
+  done | $compose >"$lists/cited"
   : >"$lists/types"
   while IFS=$tab read -r i order kind path; do
     case "$kind" in G*) printf '%s:./%s\n' "${bases[$i]}" "$path" ;; esac
@@ -462,17 +470,22 @@ if [ "${#stamped[@]}" -gt 0 ]; then
   : >"$lists/after"
   if [ -s "$lists/paths" ]; then
     for base in "${bases[@]}"; do [ -z "$base" ] || printf '%s\n' "$base"; done | sort -u >"$lists/bases"
-    bottom=$(xargs git -C "$root" merge-base --octopus HEAD <"$lists/bases" 2>/dev/null)
+    # History below a commit that every base shares answers nothing.
+    bottom=HEAD
+    while IFS= read -r base; do
+      bottom=$(git -C "$root" merge-base "$bottom" "$base" 2>/dev/null) || { bottom=""; break; }
+    done <"$lists/bases"
     {
       printf 'HEAD\n'
       [ -z "$bottom" ] || printf '^%s\n' "$bottom"
       printf -- '--\n'
       cut -f3 "$lists/paths" | sort -u
-      for i in "${!stamped[@]}"; do printf '.agent/%s\n' "${stamped[$i]#"$agent"/}"; done
+      for i in "${!stamped[@]}"; do printf '.agent/%s\n' "${stamped[$i]#"$agent"/}"; done | $compose
     } >"$lists/query"
     git -C "$root" --literal-pathspecs -c diff.relative=false -c log.showSignature=false -c log.follow=false \
-      log --stdin --full-history --no-renames -c --name-only -z --format='%x01%H' <"$lists/query" 2>/dev/null \
-      | tr '\0' '\n' >"$lists/log"
+      log --stdin --full-history --no-renames --ignore-submodules=none -c --name-only -z --format='%x01%H' <"$lists/query" >"$lists/log.z" \
+      || da_refuse "could not read the project's history, so no doc was checked for drift" "Fix what Git reports above, then run this call again" || exit
+    tr '\0' '\n' <"$lists/log.z" >"$lists/log"
     while IFS= read -r base; do
       printf '\001%s\n' "$base"
       git -C "$root" rev-list "$base..HEAD"
@@ -481,7 +494,7 @@ if [ "${#stamped[@]}" -gt 0 ]; then
 
   for i in "${!stamped[@]}"; do
     printf '%s\t%s\t%s\t%s\n' "$i" "${stamped[$i]#"$agent"/}" "${stamps[$i]}" "${bases[$i]}"
-  done >"$lists/stamped"
+  done | $compose >"$lists/stamped"
   PREFIX=$prefix awk -F '\t' '
     BEGIN { prefix = ENVIRON["PREFIX"]; mark = sprintf("%c", 1) }
     FILENAME ~ /\/paths$/ { wanted[$3] = 1; cites[$1, ++count[$1]] = $3; gone[$1, $3] = ($2 == "G"); next }

@@ -14,7 +14,7 @@ Usage: links.sh [root]    # root defaults to . — audits <root>/.agent/
 | `BROKEN:` | a path a node file cites that does not exist |
 | `STALE:` | a project path a stamped doc cites changed, or was removed or renamed, in a commit after the doc's stamp |
 
-Findings are review triggers, not errors: an orphan is often a file that should be cited, sometimes one that should be deleted, occasionally neither. **No finding reaches the exit status** — the report is the product. The two non-zero exits are not findings about a node: a root holding no `.agent/`, which is a usage error, and a temporary folder links.sh cannot create. The file lists it reads go through that folder rather than the command line, so a node with thousands of docs is audited in full.
+Findings are review triggers, not errors: an orphan is often a file that should be cited, sometimes one that should be deleted, occasionally neither. **No finding reaches the exit status** — the report is the product. The non-zero exits are not findings about a node: a root holding no `.agent/`, which is a usage error, a temporary folder links.sh cannot use, and a history Git cannot read. The file lists it reads go through that folder rather than the command line, so a node with thousands of docs is audited in full.
 
 ## Scope
 
@@ -75,7 +75,7 @@ Three cases print one line instead of findings, and none of them changes the exi
 | the root is not a git repository with commits | `links.sh: N docs carry a Checked stamp, but <root> is not a git repository with commits — drift check skipped` |
 | a stamp is not a commit in this repository, and no commit brought it in | `links.sh: docs/<doc> is stamped at <stamp>, which is not a commit in this repository — …` |
 
-A squash or rebase merge leaves the stamped commit behind, and a clone never receives it. The check then counts from the commit that brought the stamp into the history. It cannot see a change that was squashed together with the stamp. A shallow clone does not hold enough history to find that commit, so it prints the last line above.
+A squash or rebase merge leaves the stamped commit behind, and a clone never receives it. When `HEAD` does not contain the stamped commit, the check counts from the commit that brought the stamp into the history. It cannot see a change that was squashed together with the stamp. A shallow clone does not hold enough history to find that commit, so it prints the last line above.
 
 A doc with no stamp is unchecked. It produces no finding and is counted in the summary line only.
 
