@@ -303,6 +303,43 @@ run_lookup() {
   fi
 }
 
+# Names up to three facts that share the most words with the one just written,
+# for the caller to judge. It never refuses: wording cannot tell a correction
+# from a neighbor. A fact is near when it shares at least NEAR_MIN_SHARED words
+# and half the words of the shorter of the two. Both are chosen defaults.
+NEAR_MIN_SHARED=3
+near_facts() { # $1 memory directory, $2 the new fact file
+  local nf_file nf_text nf_args=()
+  for nf_file in "$1"/*.md; do
+    [ "$nf_file" = "$2" ] || [ ! -f "$nf_file" ] || nf_args+=("$nf_file")
+  done
+  [ "${#nf_args[@]}" -gt 0 ] || return 0
+  awk -v min="$NEAR_MIN_SHARED" "$terms_awk"'
+    FNR==1 {
+      if (files++ > 1) emit()
+      file=FILENAME; front=($0=="---"); text=""
+      for (k in own) delete own[k]
+      if (front) next
+    }
+    front { if ($0=="---") front=0; next }
+    {
+      if (text=="" && $0 !~ /^[[:space:]]*$/) { text=$0; gsub(/[[:space:]]+/," ",text); text=substr(text,1,160) }
+      if (files==1) terms($0,mine); else terms($0,own)
+    }
+    function emit(  k,shared,a,b) {
+      for (k in mine) { a++; if (k in own) shared++ }
+      for (k in own) b++
+      if (shared>=min && shared*2>=(a<b ? a : b)) printf "%d\t%s\t%s\n", shared, file, text
+    }
+    END { if (files>1) emit() }
+  ' "$2" "${nf_args[@]}" | sort -t "$(printf '\t')" -k1,1nr -k2,2 | head -n 3 | cut -f2- \
+    | while IFS=$'\t' read -r nf_file nf_text; do
+      nf_file=${nf_file##*/}
+      printf 'NEAR: memory/%s says: %s\n' "$nf_file" "$nf_text"
+      printf 'NEAR: if that is the same fact, put the current text in it with memory.sh supersede --slug %s, then delete the new file and its index line\n' "${nf_file%.md}"
+    done
+}
+
 validate_slug() {
   case "$1" in
   -*)
@@ -598,6 +635,7 @@ EOF
     echo "memory.sh: search purpose, rules, routed docs, source, and existing facts first."
     echo "memory.sh: if one already states this, remove the new fact and update that source or its routing."
     echo "memory.sh: one fact per file — supersede in place with memory.sh supersede --slug <slug> --fact \"…\" (the body is rewritten, the date restamped, the filename kept), and drop it once no work here changes on it. Full contract: memory.md's header."
+    near_facts "$memdir" "$factfile"
     printf 'written\t%s\t%s\n' "$slug" "$(digest_file "$factfile")"
     exit 0
   fi

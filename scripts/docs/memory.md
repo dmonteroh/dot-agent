@@ -15,6 +15,8 @@ Usage: memory.sh lookup --query <text> [--limit <n>] [root]
 
 `new` and `supersede` end their output with `written` or `superseded`, the slug, and the fact file's version, separated by tabs. The version is what `--expected` takes.
 
+`new` also prints a `NEAR:` line for up to three existing facts whose words resemble the new one, with the `supersede` command to use when they state the same thing. It is a notice, and the fact is already written. Wording cannot tell a correction from a neighboring fact, so the writer decides. A fact is near when it shares at least three words with the new one and at least half the words of the shorter of the two. Both limits are chosen defaults.
+
 No size gate. Writes are never refused for length. `status.sh` flags outliers on the load path for grooming.
 
 `--file -` reads a multi-line body from standard input. `--fact` remains available for compatibility. Exactly one body source is accepted. Writes are staged beside their targets and renamed into place.
