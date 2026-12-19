@@ -585,13 +585,8 @@ route)
 
   if [ -n "$query" ]; then
     node=$(da_node_dir "$root") || exit 1
-    project_root=$(da_root "$root") || exit 1
-    sources=$(da_project_sources "$root" "$node")
-    sources_rc=$?
-    case "$sources_rc" in 0|3) ;; *) exit 1 ;; esac
+    project_docs=$(da_project_docs "$root" "$query") || exit 1
     (
-      # Project sources come first, so they lead a guide with the same score.
-      [ -z "$sources" ] || printf '%s\n' "$sources" | sed 's/^/PROJECT /'
       cd "$node" || exit 1
       for file in docs/*.md docs/*/*.md memory/*.md; do
         case "$file" in docs/architecture.md|docs/references/*|*/references/*) continue ;; esac
@@ -601,38 +596,18 @@ route)
         fi
         printf '%s\n' "$file"
       done
-    ) | (cd "$node" && QUERY="$query" PROJECT_ROOT="$project_root" awk -v explain="$explain" -v sources="${sources:+1}" -v skipped="$sources_rc" "$(da_stem_awk)"'
+    ) | (cd "$node" && QUERY="$query" PROJECT_DOCS="$project_docs" awk -v explain="$explain" "$(da_query_awk)"'
       BEGIN {
-        filler = " a an the and or how what when why where which who do does did we i you my our is it to on of in for from at can could would should please not get me ok okay thanks now "
-        words = split(ENVIRON["QUERY"], raw, /[[:space:]]+/)
-        for (i = 1; i <= words; i++) {
-          t = raw[i]
-          sub(/^[("\047`[]+/, "", t)
-          sub(/[])"\047`?!,;:.]+$/, "", t)
-          if (t != "GET" && index(filler, " " tolower(t) " ")) continue
-          t = tolower(t)
-          sub(/^[.]agent\//, "", t)
-          if (!length(t) || seen[t]++) continue
-          term[++n] = t
-          if (length(t) <= 2 && t ~ /^[a-z0-9]+$/)
-            boundary[n] = "(^|[^a-z0-9_])" t "([^a-z0-9_]|$)"
-          if (length(t) > 3 && t ~ /^[a-z]+$/) {
-            base[n] = stem(t)
-            ending[n] = base[n]
-            if (sub(/y$/, "", base[n])) ending[n] = base[n] "(y|ys|ies|ied|ying)"
-            else if (sub(/e$/, "", base[n])) ending[n] = base[n] "(e|es|ed|ing)"
-            else ending[n] = ending[n] "(e|s|es|ed|ing)?"
-            ending[n] = "(^|[^a-z0-9_])" ending[n] "([^a-z0-9_]|$)"
-          }
-        }
-        # The closing lines name more kinds when project sources exist.
-        remaining = 4000 - (sources || skipped ? 480 : 250)
-        offer("Paths relative to .agent/" (sources ? ". PROJECT paths start at the project root" : ""), "header")
+        parse_query()
+        # The closing lines are longer when project docs are listed.
+        found = split(ENVIRON["PROJECT_DOCS"], project, "\n")
+        remaining = 4000 - (found ? 480 : 250)
+        offer("Paths relative to .agent/" (found ? ". PROJECT paths start at the project root" : ""), "header")
         if (explain) print "Distinct search terms: " n+0 >> "/dev/stderr"
       }
       function offer(text, kind, key) {
         if (length(text) + 1 > remaining) { omitted[kind]++; return }
-        shown_kind[kind] = 1
+        listed[kind] = 1
         remaining -= length(text) + 1
         print text
         if (explain && key != "") print key, why[key] >> "/dev/stderr"
@@ -641,9 +616,7 @@ route)
         text = tolower(text)
         for (i = 1; i <= n; i++) {
           candidate = (field == "path" && term[i] ~ /^(docs|memory)\//) ? tolower(file) : text
-          if (!index(candidate, term[i])) {
-            if (base[i] == "" || !index(candidate, base[i]) || candidate !~ ending[i]) continue
-          } else if (boundary[i] && candidate !~ boundary[i]) continue
+          if (!matches(i, candidate)) continue
           hits++
           if (weight > best[i]) {
             score += weight - best[i]
@@ -654,23 +627,12 @@ route)
         return hits * weight
       }
       {
-        # A project source is evidence, so it has no hook and is never a catalog.
-        project = index($0, "PROJECT ") == 1
-        key = file = path = $0
-        if (project) {
-          guide = file
-          sub(/^[^\t]*\t/, "", guide)
-          sub(/\t.*/, "", key)
-          file = substr(key, 9)
-          path = ENVIRON["PROJECT_ROOT"] "/" file
-        }
+        file = $0
         for (i in best) delete best[i]
         score = peak = row = section = 0
         hook = heading = label = fence = ""
-        line = file
-        sub(project ? "^docs/" : "^[^/]*/", "", line)
-        scan(line, 3, "path")
-        while ((rc = getline line < path) > 0) {
+        scan(substr(file, index(file, "/")+1), 3, "path")
+        while ((rc = getline line < file) > 0) {
           row++
           if (fence != "") {
             scan(line, 1, "body")
@@ -686,31 +648,30 @@ route)
             sub(/^ */, "", fence)
             continue
           }
-          if (!project && file ~ /^docs\// && row <= 5 && hook == "" && line ~ /^<!-- Read when: .* -->$/) {
+          if (file ~ /^docs\// && row <= 5 && hook == "" && line ~ /^<!-- Read when: .* -->$/) {
             hook = substr(line, 17, length(line) - 20)
             scan(hook, 3, "hook")
             continue
           }
-          if (line ~ /^## / || (project && line ~ /^##+ /)) {
-            heading = line
-            sub(/^#+ /, "", heading)
+          if (line ~ /^## /) {
+            heading = substr(line, 4)
             section = row
           }
-          strength = (line ~ /^##? / || (project && line ~ /^#+ /)) ? scan(line, 3, "heading") : scan(line, 1, "body")
+          strength = line ~ /^##? / ? scan(line, 3, "heading") : scan(line, 1, "body")
           if (strength > peak) {
             peak = strength
             at = section ? section : row
             label = heading
           }
         }
-        close(path)
+        close(file)
         if (rc < 0) exit 1
         if (explain) {
           fields["path"] = fields["hook"] = fields["heading"] = fields["body"] = 0
           for (i in best) fields[source[i]]++
-          why[key] = (project ? "guide=" guide " " : "") "score=" score " path=" fields["path"] " hook=" fields["hook"] " heading=" fields["heading"] " body=" fields["body"]
+          why[file] = "score=" score " path=" fields["path"] " hook=" fields["hook"] " heading=" fields["heading"] " body=" fields["body"]
         }
-        if (!project && file ~ /^memory\//) {
+        if (file ~ /^memory\//) {
           if (score) facts[score, ++nf[score]] = file
           next
         }
@@ -719,9 +680,9 @@ route)
           offer("CATALOG: " file " | " hook, "catalogs", file)
           next
         }
-        names[++count] = key
-        rank[key] = score
-        detail[key] = (project ? "PROJECT: " : "TOPIC: ") file (peak ? ":" at : "") (project ? "" : " | " hook) (label == "" ? "" : " | " label)
+        names[++count] = file
+        rank[file] = score
+        detail[file] = file (peak ? ":" at : "") " | " hook (label == "" ? "" : " | " label)
       }
       END {
         for (slot = 1; slot <= 6; slot++) {
@@ -729,8 +690,14 @@ route)
           for (j = 1; j <= count; j++)
             if (rank[names[j]] > rank[winner]) winner = names[j]
           if (!length(winner)) break
-          offer(detail[winner], winner ~ /^PROJECT / ? "project sources" : "topics", winner)
+          offer("TOPIC: " detail[winner], "topics", winner)
           rank[winner] = -1
+        }
+        for (j = 1; j <= found; j++) {
+          split(project[j], cell, "\t")
+          if (cell[1] == "") more = cell[2]
+          else offer("PROJECT: " cell[1] ":" cell[2] (cell[3] == "" ? "" : " | " cell[3]), "project docs")
+          have_match = 1
         }
         for (s = 3*n; s > 0; s--)
           for (j = 1; j <= nf[s]; j++) {
@@ -738,15 +705,12 @@ route)
             offer("FACT: " fact, "facts", fact)
             have_match = 1
           }
-        if (shown_kind["project sources"] && shown_kind["facts"])
-          print "If a FACT disagrees with a PROJECT file, the file is the project\047s answer. Use it and report the difference."
+        if (more) print more " more project docs match."
+        if (listed["project docs"] && listed["facts"])
+          print "If a FACT disagrees with a PROJECT file, go by the file unless the code says otherwise, and report the difference."
         other = "Other docs/ (including weaker matches):"
         for (j = 1; j <= count; j++) {
           if (rank[names[j]] < 0) continue
-          if (names[j] ~ /^PROJECT /) {
-            if (rank[names[j]]) omitted["project sources"]++
-            continue
-          }
           name = substr(names[j], 6)
           if (length(other) + length(name) + 2 <= remaining) {
             other = other " " name
@@ -754,17 +718,13 @@ route)
           } else omitted["names"]++
         }
         if (shown) print other
-        if (skipped) {
-          printf "Some project sources were not searched, as the errors say. "
-          incomplete = 1
-        }
         for (kind in omitted) {
           printf "%d %s omitted. ", omitted[kind], kind
           if (explain) print omitted[kind], kind, "omitted" >> "/dev/stderr"
           incomplete = 1
         }
         if (!have_docs && have_match && !incomplete)
-          print "Open the matching facts directly."
+          print "Open the matching files directly."
         else if (!have_docs)
           print "No area docs. Check memory.md for gaps or retry --query with narrower terms."
         else if (incomplete || slot == 1)

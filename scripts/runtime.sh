@@ -658,115 +658,130 @@ da_doc_citations() {
   ' "$1"
 }
 
-# da_project_sources ROOT NODE: the project Markdown that NODE's area guides
-# open to search, one "<path><TAB><guide>:<line>" per file, sorted by path.
-# A guide opens a file with a bullet of its own:
-#   - Project source [Payment recovery](../../docs/recovery.md)
-# Paths resolve in ROOT, so a linked worktree that borrows its node still
-# searches its own files. Each link it cannot use is named on stderr, and the
-# call then returns 3 with the rest printed. Returns 2 when it cannot look.
-da_project_sources() {
-  [ "$#" -eq 2 ] || { echo "runtime.sh: da_project_sources needs a root and a node directory" >&2; return 2; }
-  local root file found kind path from entry tracked=$'\n' conflicted=$'\n' part rest why rc=0
-  local -a guides=() paths=() froms=()
-  root=$(da_root "$1") || return 2
-  for file in "$2"/docs/*.md "$2"/docs/*/*.md; do
-    case "${file#"$2"/docs/}" in architecture.md|references/*|archive/*) continue ;; esac
-    [ -f "$file" ] && [ ! -L "$file" ] && guides+=("$file")
-  done
-  [ "${#guides[@]}" -gt 0 ] || return 0
-  found=$(set -o pipefail; printf '%s\n' "${guides[@]}" | DA_NODE="$2" awk '
-    BEGIN { while ((getline path < "-") > 0) ARGV[ARGC++] = path }
-    FNR == 1 {
-      guide = substr(FILENAME, length(ENVIRON["DA_NODE"]) + 2)
-      fence = ""
-      incm = 0
+# da_query_awk prints the awk functions topic search shares. parse_query reads
+# QUERY from the environment into term[1..n], without filler and repeats.
+# matches(i, text) says whether lowercase text holds term i.
+da_query_awk() {
+  da_stem_awk
+  printf '%s\n' '
+  function parse_query(   filler, raw, words, i, t, seen) {
+    filler = " a an the and or how what when why where which who do does did we i you my our is it to on of in for from at can could would should please not get me ok okay thanks now "
+    words = split(ENVIRON["QUERY"], raw, /[[:space:]]+/)
+    for (i = 1; i <= words; i++) {
+      t = raw[i]
+      sub(/^[("\047`[]+/, "", t)
+      sub(/[])"\047`?!,;:.]+$/, "", t)
+      if (t != "GET" && index(filler, " " tolower(t) " ")) continue
+      t = tolower(t)
+      sub(/^[.]agent\//, "", t)
+      if (!length(t) || seen[t]++) continue
+      term[++n] = t
+      if (length(t) <= 2 && t ~ /^[a-z0-9]+$/)
+        boundary[n] = "(^|[^a-z0-9_])" t "([^a-z0-9_]|$)"
+      if (length(t) > 3 && t ~ /^[a-z]+$/) {
+        base[n] = stem(t)
+        ending[n] = base[n]
+        if (sub(/y$/, "", base[n])) ending[n] = base[n] "(y|ys|ies|ied|ying)"
+        else if (sub(/e$/, "", base[n])) ending[n] = base[n] "(e|es|ed|ing)"
+        else ending[n] = ending[n] "(e|s|es|ed|ing)?"
+        ending[n] = "(^|[^a-z0-9_])" ending[n] "([^a-z0-9_]|$)"
+      }
     }
-    { sub(/\r$/, "") }
-    fence != "" {
-      if (match($0, /^ *(`+|~+)[ \t]*$/)) {
-        marker = $0
-        gsub(/[ \t]/, "", marker)
-        if (index(marker, fence) == 1) fence = ""
-      }
-      next
-    }
-    incm { if (/-->/) incm = 0; next }
-    match($0, /^ *(```+|~~~+)/) { fence = substr($0, 1, RLENGTH); sub(/^ */, "", fence); next }
-    /<!--/ { if ($0 !~ /-->/) incm = 1; next }
-    /^- Project source \[/ {
-      from = guide ":" FNR
-      if ($0 !~ /^- Project source \[[^]]+\]\([^()]+\)[ \t]*$/) { print "bad\t-\t" from "\tis not one plain Markdown link"; next }
-      target = $0
-      sub(/^[^]]*\]\(/, "", target)
-      sub(/\)[ \t]*$/, "", target)
-      if (target ~ /[[:cntrl:][:space:]%?#:\\"<>]/ || target ~ /^\// || target !~ /[^\/]\.md$/) {
-        print "bad\t-\t" from "\tis not a plain relative path to a .md file"
-        next
-      }
-      depth = split(".agent/" guide, at, "/") - 1
-      steps = split(target, step, "/")
-      outside = 0
-      for (i = 1; i <= steps; i++) {
-        if (step[i] == "" || step[i] == ".") continue
-        if (step[i] != "..") at[++depth] = step[i]
-        else if (depth) depth--
-        else outside = 1
-      }
-      if (outside) { print "bad\t-\t" from "\tleaves the project"; next }
-      path = at[1]
-      closed = (at[1] == ".agent")
-      for (i = 1; i <= depth; i++) {
-        if (i > 1) path = path "/" at[i]
-        if (at[i] == ".git" || (at[i] == "archive" && i < depth)) closed = 1
-      }
-      if (closed) { print "bad\t-\t" from "\tis in .agent/, .git/ or an archive folder"; next }
-      if (!seen[path]++) print "ok\t" path "\t" from
-    }
-  ' | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2) || {
-    echo "runtime.sh: could not read the area guides in $2/docs. Check that they are readable, then run this call again" >&2
-    return 2
   }
-  [ -n "$found" ] || return 0
-  while IFS=$'\t' read -r kind path from why; do
-    if [ "$kind" = ok ]; then
-      paths+=("$path")
-      froms+=("$from")
-    else
-      rc=3
-      da_refuse "the project source at $from $why, so it was not searched" "Fix that link, or remove the words Project source" || :
-    fi
-  done < <(printf '%s\n' "$found")
-  [ "${#paths[@]}" -gt 0 ] || return "$rc"
-  # Git answers once for every path: a regular file, and not one in conflict.
-  while IFS= read -r -d '' entry; do
-    path=${entry#*$'\t'}
-    case "${entry%%$'\t'*}" in
-    100*' 0') tracked+="$path"$'\n' ;;
-    *' '[123]) conflicted+="$path"$'\n' ;;
-    esac
-  done < <(git --literal-pathspecs -C "$root" ls-files -s -z -- "${paths[@]}" 2>/dev/null)
-  for kind in "${!paths[@]}"; do
-    path=${paths[$kind]}
-    why=
-    case "$conflicted" in *$'\n'"$path"$'\n'*) why="has an unresolved merge" ;; esac
-    if [ -z "$why" ]; then
-      case "$tracked" in *$'\n'"$path"$'\n'*) ;; *) why="is not a file Git tracks here" ;; esac
-    fi
-    part=$root
-    rest=$path
-    while [ -z "$why" ] && [ -n "$rest" ]; do
-      part+="/${rest%%/*}"
-      [ ! -L "$part" ] || why="is behind a symbolic link"
-      case "$rest" in */*) rest=${rest#*/} ;; *) rest= ;; esac
-    done
-    [ -n "$why" ] || { [ -f "$root/$path" ] && [ -r "$root/$path" ]; } || why="is missing from this checkout"
-    if [ -n "$why" ]; then
-      rc=3
-      da_refuse "the project source at ${froms[$kind]} $why, so $path was not searched" "Fix the file or the link, or remove the words Project source" || :
-    else
-      printf '%s\t%s\n' "$path" "${froms[$kind]}"
-    fi
-  done
-  return "$rc"
+  function matches(i, text) {
+    if (!index(text, term[i])) return base[i] != "" && index(text, base[i]) && text ~ ending[i]
+    return !boundary[i] || text ~ boundary[i]
+  }'
+}
+
+# da_project_docs ROOT QUERY: the sections of the project's own Markdown that
+# answer QUERY best, as up to three "<path><TAB><line><TAB><heading>" lines and
+# then "<TAB><count>" for the matches left out. It reads the tracked files of
+# the checkout at ROOT, and prints nothing outside a Git work tree. Hidden,
+# archive and vendored folders, changelogs and agent entry points are left out:
+# they hold other people's, replaced or already loaded text. A section counts
+# when it holds half of the query's words, and two of them if there are two.
+# Three and one half are chosen defaults.
+da_project_docs() {
+  [ "$#" -eq 2 ] || { echo "runtime.sh: da_project_docs needs a root and a query" >&2; return 2; }
+  local root lib needle
+  local -a needles=()
+  root=$(da_root "$1") || return 2
+  lib=$(da_query_awk)
+  while IFS= read -r needle; do
+    needles+=(-e "$needle")
+  done < <(QUERY="$2" awk "$lib"'BEGIN { parse_query(); for (i = 1; i <= n; i++) print (base[i] == "" ? term[i] : base[i]) }')
+  [ "${#needles[@]}" -gt 0 ] || return 0
+  # Git finds the candidate files, so only those are read line by line.
+  git -C "$root" -c core.quotepath=false -c grep.fallbackToNoIndex=false grep --no-color --no-full-name --no-recurse-submodules \
+    -lIiF "${needles[@]}" -- '*.md' 2>/dev/null | QUERY="$2" DA_ROOT="$root" awk "$lib"'
+    function note(text, weight,   i) {
+      text = tolower(text)
+      together = 0
+      for (i = 1; i <= n; i++) if (matches(i, text)) { together++; if (held[i] < weight) held[i] = weight }
+      if (together > peak) peak = together
+    }
+    function close_section(   i, hits, score) {
+      for (i = 1; i <= n; i++) {
+        if (whole[i] > held[i]) held[i] = whole[i]
+        if (held[i]) { hits++; score += held[i] }
+        held[i] = 0
+      }
+      line_peak = peak
+      peak = 0
+      if (hits * 2 < n || (n > 1 && hits < 2)) return
+      score += hits * 3 * n + line_peak * 2
+      if (score > best) { best = score; at = start; label = heading }
+    }
+    BEGIN { parse_query() }
+    /^"/ || seen[$0]++ { next }
+    {
+      low = tolower($0)
+      if (low ~ /(^|\/)([.][^\/]*|archive|archives|node_modules|vendor|third_party)\//) next
+      if (low ~ /(^|\/)(claude|agents|gemini|changelog|changes|history)[.]md$/) next
+      file = $0
+      path = ENVIRON["DA_ROOT"] "/" file
+      best = row = 0
+      start = 1
+      heading = label = fence = ""
+      for (i = 1; i <= n; i++) whole[i] = held[i] = 0
+      note(file, 3)
+      for (i = 1; i <= n; i++) { whole[i] = held[i]; held[i] = 0 }
+      peak = 0
+      while ((getline line < path) > 0) {
+        row++
+        if (fence == "" && line ~ /^#+ /) {
+          close_section()
+          start = row
+          heading = line
+          sub(/^#+ +/, "", heading)
+          gsub(/[[:cntrl:]]/, " ", heading)
+          note(line, 3)
+          if (line ~ /^# /) for (i = 1; i <= n; i++) if (held[i]) whole[i] = 3
+          continue
+        }
+        if (match(line, /^ *(```+|~~~+)/)) {
+          mark = substr(line, 1, RLENGTH)
+          sub(/^ */, "", mark)
+          if (fence == "") fence = mark
+          else if (index(mark, fence) == 1) fence = ""
+        }
+        note(line, 1)
+      }
+      close(path)
+      close_section()
+      if (!best) next
+      found++
+      for (k = 3; k >= 1 && best > top[k]; k--) {
+        top[k + 1] = top[k]
+        text[k + 1] = text[k]
+      }
+      top[k + 1] = best
+      text[k + 1] = file "\t" at "\t" substr(label, 1, 160)
+    }
+    END {
+      for (k = 1; k <= 3 && k <= found; k++) print text[k]
+      if (found > 3) print "\t" found - 3
+    }
+  '
 }
