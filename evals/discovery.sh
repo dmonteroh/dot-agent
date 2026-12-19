@@ -16,33 +16,43 @@ done
 bash .agent/scripts/docs.sh sync >/dev/null
 bash .agent/scripts/memory.sh new --slug incident-language --title Language --hook "incident updates" --fact "Use Spanish." >/dev/null
 bash .agent/scripts/memory.sh supersede --slug incident-language --fact "Use Finnish." >/dev/null
+# A project file that shares its path with a guide, opened by another guide.
+mkdir -p docs
+printf '# Clients\n\n## Chargeback replay\nThe window is six hours.\n' >docs/clients.md
+printf '\n- Project source [Chargebacks](../../docs/clients.md)\n' >>.agent/docs/payments.md
+git add docs/clients.md
+bash .agent/scripts/memory.sh new --slug replay-note --title Replay --hook "an old note" --fact "The chargeback window is 24 hours." >/dev/null
 if [ "$mode" = generated ]; then bash .agent/scripts/index.sh ensure >/dev/null; fi
 
 printf 'revision\tmode\tquery\texpected\trank\tunrelated\tbytes\n'
 failed=0
-while IFS='|' read -r expected query; do
+# A case is the expected row, the matches allowed after it, and the query.
+while IFS='|' read -r expected extra query; do
   bash .agent/scripts/docs.sh route --query "$query" >"$tmp/result"
   bytes=$(wc -c <"$tmp/result" | tr -d ' ')
   read -r rank unrelated < <(awk -v expected="$expected" '
-    /^(TOPIC|FACT): / {
+    /^(PROJECT|TOPIC|FACT): / {
       count++
       sub(/:[0-9]+$/, "", $2)
-      if ($2 == expected) rank = count
+      if (($1 == "PROJECT:" ? "PROJECT " : "") $2 == expected) rank = count
       else unrelated++
     }
     END { print rank+0, unrelated+0 }
   ' "$tmp/result")
   printf '%s\t%s\t%s\t%s\t%d\t%d\t%d\n' "$ref" "$mode" "$query" "$expected" "$rank" "$unrelated" "$bytes"
   if [ "$expected" = none ]; then want=0; else want=1; fi
-  if [ "$rank" != "$want" ] || [ "$unrelated" != 0 ] || [ "$bytes" -gt 4000 ]; then failed=1; fi
+  if [ "$rank" != "$want" ] || [ "$unrelated" != "$extra" ] || [ "$bytes" -gt 4000 ]; then failed=1; fi
 done <<'CASES'
-docs/refunds.md|How do we get a refund?
-docs/deploy.md|production release
-docs/deploy.md|build deployment production release
-docs/deploy.md|docs/deploy.md
-memory/incident-language.md|Finnish
-none|Spanish
-none|ok thanks do it now
-none|How do we rotate a certificate?
+docs/refunds.md|0|How do we get a refund?
+docs/deploy.md|0|production release
+docs/deploy.md|0|build deployment production release
+docs/deploy.md|0|docs/deploy.md
+memory/incident-language.md|0|Finnish
+none|0|Spanish
+none|0|ok thanks do it now
+none|0|How do we rotate a certificate?
+PROJECT docs/clients.md|0|six hours
+PROJECT docs/clients.md|1|chargeback replay
+none|0|partial settlement
 CASES
 exit "$failed"
