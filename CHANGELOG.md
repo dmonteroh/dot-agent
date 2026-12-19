@@ -9,6 +9,7 @@ Design evolution of the `.agent/` operating model. Each version captures the rea
 - Memory lookup, fingerprinting and review batch Git operations. Checkpoint validates receipts together. Add `--timings` to `verify.sh` or `checkpoint.sh` for phase times on stderr.
 - Startup includes three recent entries by default and loads generated rule pages without the routes catalog. `docs.sh route --query` ranks sections and memory facts by topic and lists catalogs. Add `--paths` for exact citations or `--explain` for match details.
 - Worker contract 3 reserves log and document writes for the orchestrator. `absorb.sh` batches worker file checks and skips main-node locks for unchanged copies.
+- In generated mode, retiring the last learned rule clears it from `rules/learned.md` and the index pages. Both kept it before.
 
 ## V6.3 (2026-11-27): Compact contracts and verified checkpoints
 

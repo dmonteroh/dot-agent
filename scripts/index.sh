@@ -97,15 +97,23 @@ trap 'exit 143' TERM
 
 generator=$(git hash-object --no-filters -- "$self")
 
+# In a generated node with no record left, an aggregate this script wrote is
+# still derived: read as a source, it would keep the last retired rule binding.
+# The record directory may be gone as well, since Git tracks no empty one.
+# Without the generated marker, or in manual mode, learned.md is a source.
 learned_dir_active() {
   lda_dir="$1/.agent/rules/learned"
-  [ -d "$lda_dir" ] && [ ! -L "$lda_dir" ] || return 1
-  [ -n "$(find "$lda_dir" -type f -name '*.md' -print -quit 2>/dev/null)" ]
+  [ ! -L "$lda_dir" ] || return 1
+  [ -z "$(find "$lda_dir" -type f -name '*.md' -print -quit 2>/dev/null)" ] || return 0
+  grep -qE '^  indexes:[[:space:]]*generated([[:space:]]|$)' "$1/.agent/purpose.md" 2>/dev/null || return 1
+  lda_marker=${learned_header##*$'\n'}
+  grep -qxF -- "$lda_marker" "$1/.agent/rules/learned.md" 2>/dev/null
 }
 
 learned_aggregate_content() {
   la_root="$1"
   printf '%s\n\n' "$learned_header"
+  [ -d "$la_root/.agent/rules/learned" ] || return 0
   find "$la_root/.agent/rules/learned" -type f -name '*.md' | sort \
     | while IFS= read -r la_file; do
         cat "$la_file"
