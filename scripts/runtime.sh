@@ -485,6 +485,24 @@ da_lock() {
   return 1
 }
 
+# da_keep_replaced NODE KIND FILE: copy a record into the node's archive before
+# a writer replaces or removes it, and print the copy's path from the project
+# root. Git does not track every node, so this copy can be the only one left.
+# The name carries the content version, so a retried call adds no second copy.
+da_keep_replaced() {
+  [ "$#" -eq 3 ] || { echo "runtime.sh: da_keep_replaced needs three arguments" >&2; return 2; }
+  da_kr_dir="$1/archive/replaced/$2"
+  da_kr_version=$(git hash-object --no-filters -- "$3") || return 1
+  da_kr_name=${3##*/}
+  da_kr_name="${da_kr_name%.md}.${da_kr_version:0:12}.md"
+  mkdir -p "$da_kr_dir" || return 1
+  if ! cp "$3" "$da_kr_dir/.$da_kr_name.$$" || ! mv -f "$da_kr_dir/.$da_kr_name.$$" "$da_kr_dir/$da_kr_name"; then
+    rm -f "$da_kr_dir/.$da_kr_name.$$"
+    return 1
+  fi
+  printf '.agent/archive/replaced/%s/%s\n' "$2" "$da_kr_name"
+}
+
 # da_lock, retried while a live writer holds the lock, for at most
 # DA_LOCK_WAIT_SECONDS (default 10, a chosen default: a record writer holds its
 # lock for one append or one file write, so parallel workers clear in well

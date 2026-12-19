@@ -28,8 +28,9 @@ A file is applied only when the main node has not changed it since the
 worker's base; otherwise it is a conflict and stays as the main node has it.
 A doc's Checked stamp is dropped unless the main checkout's HEAD contains the
 stamped commit, so a doc integrated by cherry-pick arrives unchecked.
-Removals are reported, never applied. Output is one TSV line per decision:
-applied, duplicate, conflict, or not-applied, then the path.
+Removals are reported, never applied. A fact or learned record the merge
+replaces stays in the main node's archive/replaced/. Output is one TSV line
+per decision: applied, duplicate, conflict, or not-applied, then the path.
 A worker whose .agent is a symlink to the main node shares it: its writes
 are already in the main node, so every action prints one shared line naming
 the node and changes nothing.
@@ -236,6 +237,12 @@ absorb_file() { # rel — a whole-file record or doc
     if [ "$mhash" != "$bhash" ]; then conflict "$rel" "the main node changed it since the worker's base"; return 0; fi
   elif [ -n "$b" ]; then
     conflict "$rel" "the main node removed it since the worker's base"; return 0
+  fi
+  if [ -f "$main_node/$rel" ]; then
+    case "$rel" in
+    memory/*) da_keep_replaced "$main_node" memory "$main_node/$rel" >/dev/null ;;
+    rules/learned/*) da_keep_replaced "$main_node" learned "$main_node/$rel" >/dev/null ;;
+    esac || { conflict "$rel" "could not keep the main node's text. Check that .agent/archive/ is writable, then run this call again"; return 0; }
   fi
   mkdir -p "$(dirname "$main_node/$rel")" && mv -f "$tmp" "$main_node/$rel" \
     || { conflict "$rel" "could not write it"; return 0; }

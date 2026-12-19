@@ -29,7 +29,7 @@ The worker must finish writing before the orchestrator merges its copy. Both mer
 | The worker rewrote an earlier part of one of those files | `conflict`, nothing applied for that file |
 | A file new in the worker, absent in the main node | Copied |
 | A new learned record whose rule `learn.sh lookup` reports as a duplicate | `duplicate`, not copied |
-| A file the worker changed, unchanged in the main node since the base | Copied over |
+| A file the worker changed, unchanged in the main node since the base | Copied over. The main node's old fact or learned record stays in its `archive/replaced/` |
 | A doc whose `Checked:` stamp names a commit the main checkout's `HEAD` does not contain | Applied without the stamp line, with a reason |
 | A file both sides changed, or the main node removed | `conflict`, the main node keeps its version |
 | A file the worker removed | `not-applied`: retirement stays with the orchestrator, against a named enforcer (`learn.sh retire --enforced-by`) |

@@ -18,9 +18,10 @@ Usage: memory.sh lookup --query <text> [--limit <n>] [root]
 root defaults to . — scope defaults to project, type to fact. new writes
 <root>/.agent/memory/<slug>.md and indexes it in <root>/.agent/memory.md.
 supersede rewrites an existing fact file's body, restamps its date, and
-leaves the index line alone. It refuses to drop a path, URL, id, constant,
-date, flag, or code name that no other node file holds, unless --drop names
-it as no longer true. A dropped number is reported, not refused. The next
+leaves the index line alone. The old text stays in
+<root>/.agent/archive/replaced/memory/. It refuses to drop a path, URL, id,
+constant, date, flag, or code name that no other node file holds, unless
+--drop names it as no longer true. A dropped number is reported, not refused. The next
 checkpoint lists both for the report.
 EOF
 }
@@ -296,11 +297,12 @@ validate_slug() {
 # rewrite loses only by mistake. Class value is a number or counted thing,
 # which an update replaces. A value the new text or another node file still
 # holds, matched without case, is kept. Each --drop value names one dropped on
-# purpose. The session log, scripts, and generated indexes are not knowledge.
+# purpose. The session log, scripts, generated indexes, and the replaced texts
+# supersede itself archived are not knowledge.
 lost_anchors() { # $1 old fact file, $2 new body file, $3 node dir, $4 file listing --drop values
   local list
   list=$(mktemp "${TMPDIR:-/tmp}/memory-corpus.XXXXXX") || return 2
-  (cd "$3" && find . \( -path ./scripts -o -path ./indexes -o -path ./.state \) -prune -o \
+  (cd "$3" && find . \( -path ./scripts -o -path ./indexes -o -path ./.state -o -path ./archive/replaced \) -prune -o \
     -type f -name '*.md' ! -path "./memory/${1##*/}" ! -path ./session-log.md -print) >"$list" || { rm -f "$list"; return 2; }
   MS_OLD="$1" MS_BODY="$2" MS_LIST="$list" MS_NODE="$3" MS_DROP="$4" awk '
     function add(a, c) { if (a == "" || (a in seen)) return; seen[a] = 1; an[++n] = a; ac[n] = c }
@@ -716,6 +718,10 @@ EOF
     rm -f "$tmpfile"
     refuse "could not write $tmpfile, and $factfile is unchanged" "Check that .agent/memory/ is writable, then run this call again"
   fi
+  kept=$(da_keep_replaced "$agent" memory "$factfile") || {
+    rm -f "$tmpfile"
+    refuse "could not keep the old text of $slug in the archive, and $factfile is unchanged" "Check that .agent/archive/ is writable, then run this call again"
+  }
   if [ -n "$expected" ]; then
     actual=$(digest_file "$factfile") || { rm -f "$tmpfile"; refuse "could not read $factfile" "Check that it is readable, then run this call again"; }
     if [ "$expected" != "$actual" ]; then
@@ -726,6 +732,7 @@ EOF
   if mv "$tmpfile" "$factfile"
   then
     echo "memory.sh: superseded $factfile and stamped $date_stamp"
+    echo "memory.sh: kept the old text at $kept. Delete that copy if the old text held a secret."
     [ -z "$lost_values" ] || echo "memory.sh: no file in the node holds these values from the old text any more: $lost_values. Put back each one that still holds, and name each one that was false in your report."
     # The next checkpoint lists what left the node, so the report names it.
     gone=$(printf '%s' "$drops" | awk 'NF { printf "%s%s", (n++ ? ", " : ""), $0 }')

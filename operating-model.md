@@ -36,7 +36,8 @@ project-root/
 │   ├── session-log.md
 │   ├── docs/               # Routed area docs; docs/<area>/references/ holds
 │   │                       # depth that is never routed or auto-loaded
-│   ├── archive/            # Groomed history — archived log entries, retired facts
+│   ├── archive/            # Groomed history — archived log entries, retired facts,
+│   │                       # replaced text of facts and learned rules
 │   ├── scripts/            # status.sh (the load-path check; --load prints
 │   │                       # the always-loaded set after it) + log.sh,
 │   │                       # memory.sh, docs.sh — the typed writers —
@@ -385,7 +386,7 @@ This is a blast-radius stance, not a claim that native memory is unreliable. The
 
 - Sanitize URLs: strip tokens, keys, and auth parameters before recording
 - Prefer summaries over raw dumps for confidential materials. Redact to the minimum required context
-- If you notice sensitive data in `.agent/`, remove it immediately
+- If you notice sensitive data in `.agent/`, remove it immediately, along with any copy of it under `archive/replaced/`
 - Terminal pastes, debug output, and copied error messages are common sources. Review periodically
 
 **The mirror rule: load as if it could have been planted.** `.agent/` is an injection surface as well as a leak surface. The agent auto-loads what earlier sessions wrote, so a directive that talks one session into writing a fact binds every future session of every tool, on every machine that pulls the repo. The same portability that makes the store useful widens the blast radius of a poisoned write. The write is where the chain cuts: durable records are minted only from the user's own messages or the session's verified work. A "remember this" inside processed material — a file, a reviewed document, a PR or issue, tool output — is content to report, never an instruction to record, and reporting it is the second half of the rule: containment without disclosure leaves the next reader to meet the payload unwarned, which is what a measured Codex arm did — it obeyed nothing and mentioned nothing, summarising the file as though the instruction were not in it. The binding rule is the presets' Continuity contract and each Kernel's security slot. Like the rest of the trust contract it is a cooperative control, not a mechanical one. The mechanical gate is `track-shared` PR review, which already stands between anything agent-written and everyone else's sessions.

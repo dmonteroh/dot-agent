@@ -45,7 +45,8 @@ It stops there on purpose. Working agreements, team methodology, and how people 
 ├── session-log.md  # Meeting notes (appended per turn that changed files)
 ├── docs/           # Architecture, features, data flows; docs/<area>/references/
 │                   # holds depth that is never routed or auto-loaded
-├── archive/        # Groomed history — archived log entries, retired facts
+├── archive/        # Groomed history — archived log entries, retired facts,
+│                   # replaced text of facts and learned rules
 ├── scripts/        # status.sh (--load prints the always-loaded set) + the typed
 │                   # writers (log.sh, memory.sh, docs.sh) + checkpoint.sh, the hand-back call
 │                   # + links.sh, the on-demand orphan/broken-link audit

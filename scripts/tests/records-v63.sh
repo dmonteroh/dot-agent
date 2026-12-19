@@ -372,5 +372,51 @@ assert_file_has "$names_node/.agent/docs/names-catalog.md" '| `events$` | `src/e
 "$here/scripts/docs.sh" catalog --catalog names-catalog --name 'Human Block' --path src/entry.ts --when 'human block work' "$names_node" >/dev/null
 assert_file_has "$names_node/.agent/docs/names-catalog.md" '| `Human Block` | `src/entry.ts` | human block work |' 'catalog accepts a human-readable block name with spaces'
 
+# A rewrite or a retirement keeps the old text in the archive, byte for byte,
+# and that copy never counts as a place the node still holds a name.
+keep="$tmp/keep"
+mkdir -p "$keep/.agent/rules/learned" "$keep/.agent/memory"
+printf '%s\n' '# Purpose' '  indexes: manual' >"$keep/.agent/purpose.md"
+printf '%s\n' '# Contract' >"$keep/.agent/rules/contract.md"
+printf '%s\n' '# Memory' >"$keep/.agent/memory.md"
+only_copy() { # kind, expected file: the one archived copy of that kind holds the expected bytes
+  set -- "$2" "$keep/.agent/archive/replaced/$1"/*.md
+  [ "$#" -eq 2 ] && cmp -s "$1" "$2"
+}
+"$here/scripts/memory.sh" new --slug owner --title Owner --hook 'ownership' --fact 'The platform group owns refundPayment and deploys after lunch.' "$keep" >/dev/null
+cp "$keep/.agent/memory/owner.md" "$tmp/owner.v1"
+"$here/scripts/memory.sh" supersede --slug owner --fact 'The billing group owns refundPayment.' "$keep" >"$tmp/keep.out"
+only_copy memory "$tmp/owner.v1" && ok 'supersede keeps the replaced fact in the archive' || bad 'supersede keeps the replaced fact in the archive'
+kept=$(sed -n 's/.* kept the old text at \([^ ]*\.md\)\..*/\1/p' "$tmp/keep.out")
+[ -n "$kept" ] && cmp -s "$tmp/owner.v1" "$keep/$kept" && ok 'supersede names the archived copy' || bad 'supersede names the archived copy'
+if "$here/scripts/memory.sh" supersede --slug owner --fact 'The billing group owns it.' "$keep" >/dev/null 2>"$tmp/keep.err"; then status=0; else status=$?; fi
+[ "$status" -eq 1 ] && grep -qF 'would drop refundPayment' "$tmp/keep.err" && ok 'an archived copy does not let a later supersede drop a name' || bad 'an archived copy does not let a later supersede drop a name'
+
+printf '%s\n' '- [2026-01-01] Paint the kerb before launch.' >"$tmp/rule.v1"
+printf '%s\n' '- [2026-01-02] Paint every kerb the day before launch.' >"$tmp/rule.v2"
+cp "$tmp/rule.v1" "$keep/.agent/rules/learned/dddddddddddd.md"
+"$here/scripts/learn.sh" revise dddddddddddd --file "$tmp/rule.v2" --expected "$(git hash-object --no-filters -- "$tmp/rule.v1")" "$keep" >/dev/null 2>&1
+only_copy learned "$tmp/rule.v1" && ok 'revise keeps the replaced rule in the archive' || bad 'revise keeps the replaced rule in the archive'
+rm -rf "$keep/.agent/archive/replaced/learned"
+"$here/scripts/learn.sh" retire dddddddddddd --expected "$(git hash-object --no-filters -- "$tmp/rule.v2")" --enforced-by .agent/rules/contract.md "$keep" >/dev/null 2>&1
+only_copy learned "$tmp/rule.v2" && ok 'retire keeps the removed rule in the archive' || bad 'retire keeps the removed rule in the archive'
+
+# With no room for the copy, each writer refuses and changes nothing.
+rm -rf "$keep/.agent/archive" && : >"$keep/.agent/archive"
+cp "$keep/.agent/memory/owner.md" "$tmp/owner.before"
+cp "$tmp/rule.v2" "$keep/.agent/rules/learned/dddddddddddd.md"
+rule_version=$(git hash-object --no-filters -- "$tmp/rule.v2")
+for writer in supersede revise retire; do
+  case "$writer" in
+  supersede) set -- memory.sh supersede --slug owner --fact 'Nobody owns refundPayment.' ;;
+  revise) set -- learn.sh revise dddddddddddd --file "$tmp/rule.v1" --expected "$rule_version" ;;
+  retire) set -- learn.sh retire dddddddddddd --expected "$rule_version" --enforced-by .agent/rules/contract.md ;;
+  esac
+  script=$1; shift
+  if "$here/scripts/$script" "$@" "$keep" >/dev/null 2>"$tmp/keep.err"; then status=0; else status=$?; fi
+  [ "$status" -ne 0 ] && grep -qF 'in the archive' "$tmp/keep.err" && cmp -s "$tmp/owner.before" "$keep/.agent/memory/owner.md" && cmp -s "$tmp/rule.v2" "$keep/.agent/rules/learned/dddddddddddd.md" \
+    && ok "$writer refuses when the old text cannot be archived" || bad "$writer refuses when the old text cannot be archived"
+done
+
 printf '1..%d\n' "$n"
 [ "$failed" -eq 0 ]

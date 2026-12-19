@@ -85,7 +85,7 @@ for step in store recall correct latest isolated; do
   baseline=$control_base
   if [ "$current" = "$project" ]; then
     baseline=$base
-    excluded+=(":(exclude)$fact" ':(exclude).agent/memory.md' ':(exclude).agent/session-log.md')
+    excluded+=(":(exclude)$fact" ':(exclude).agent/memory.md' ':(exclude).agent/session-log.md' ':(exclude).agent/archive/replaced')
   fi
   git -C "$current" diff --exit-code "$baseline" -- . "${excluded[@]}"
   git -C "$current" ls-files --others -- . "${excluded[@]}" >"$out/unexpected.txt"

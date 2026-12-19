@@ -73,6 +73,15 @@ rm "$w2/.agent/memory/vendor-limit.md"
 bash "$absorb" records --from "$w2" "$main" 2>/dev/null | grep -q '^not-applied	memory/vendor-limit.md	' || fail 'a removal was not reported'
 [ -f "$main/.agent/memory/vendor-limit.md" ] || fail 'a worker removal was applied'
 
+# A worker's newer fact replaces the main one, whose text stays in the archive.
+worker w4
+cp "$main/.agent/memory/vendor-limit.md" "$scratch/limit.before"
+bash "$scratch/w4/.agent/scripts/memory.sh" supersede --slug vendor-limit --fact 'The vendor allows 30 requests per second.' "$scratch/w4" >/dev/null
+bash "$absorb" records --from "$scratch/w4" "$main" | grep -qxF 'applied	memory/vendor-limit.md' || fail 'a superseded fact was not applied'
+found=0
+for copy in "$main"/.agent/archive/replaced/memory/vendor-limit.*.md; do ! cmp -s "$copy" "$scratch/limit.before" || found=1; done
+[ "$found" = 1 ] || fail 'absorb did not keep the main fact it replaced'
+
 worker w3
 sed -i.bak 's/^  version: .*/  version: "6.2"/' "$scratch/w3/.agent/purpose.md" && rm -f "$scratch/w3/.agent/purpose.md.bak"
 if bash "$absorb" records --from "$scratch/w3" "$main" >/dev/null 2>&1; then fail 'absorb merged a node of another version'; fi
