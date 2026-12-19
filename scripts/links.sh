@@ -417,8 +417,8 @@ if [ "${#stamped[@]}" -gt 0 ]; then
     && printf x | iconv -f UTF-8-MAC -t UTF-8 >/dev/null 2>&1; then compose='iconv -c -f UTF-8-MAC -t UTF-8'; fi
 
   # One record per citation: doc number, order, kind, path. Kind P is a path
-  # that exists. Kind G is a word that does not, kept when Git held it at the
-  # stamp: it was removed or renamed since, the worst drift a doc can carry.
+  # on disk. Kind G is a path Git held at the stamp and the project has lost,
+  # the worst drift a doc can carry.
   order=0
   for i in "${!stamped[@]}"; do
     [ -n "${bases[$i]}" ] || continue
