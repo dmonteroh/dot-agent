@@ -27,6 +27,8 @@ if [ "$mode" = generated ]; then bash .agent/scripts/index.sh ensure >/dev/null;
 printf 'revision\tmode\tquery\texpected\trank\tunrelated\tbytes\n'
 failed=0
 # A case is the expected row, the matches allowed after it, and the query.
+# The old note says "hours" and the payments guide names chargebacks, so both
+# may follow the project file.
 while IFS='|' read -r expected extra query; do
   bash .agent/scripts/docs.sh route --query "$query" >"$tmp/result"
   bytes=$(wc -c <"$tmp/result" | tr -d ' ')
@@ -51,8 +53,8 @@ memory/incident-language.md|0|Finnish
 none|0|Spanish
 none|0|ok thanks do it now
 none|0|How do we rotate a certificate?
-PROJECT docs/clients.md|0|six hours
-PROJECT docs/clients.md|1|chargeback replay
+PROJECT docs/clients.md|1|six hours
+PROJECT docs/clients.md|2|chargeback replay
 none|0|partial settlement
 CASES
 exit "$failed"
