@@ -592,7 +592,7 @@ new)
   memdir="$agent/memory"
   factfile="$memdir/$slug.md"
 
-  if [ ! -f "$memory" ]; then
+  if [ ! -f "$memory" ] && ! da_make_private "$agent" memory.md; then
     refuse "$memory does not exist, and memory.sh writes only to an initialized node" "Pass the folder that holds .agent/ as the last argument"
   fi
   if [ ! -w "$memory" ]; then
@@ -716,7 +716,7 @@ supersede)
   memdir="$agent/memory"
   factfile="$memdir/$slug.md"
 
-  if [ ! -f "$memory" ]; then
+  if [ ! -f "$memory" ] && ! da_make_private "$agent" memory.md; then
     refuse "$memory does not exist, and memory.sh writes only to an initialized node" "Pass the folder that holds .agent/ as the last argument"
   fi
   memory_lock "$root"

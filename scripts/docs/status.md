@@ -13,12 +13,13 @@ Usage: status.sh [--load] [--tail <n>] [--format tsv] [root]    # root defaults 
 | `GROOM:` | a file crossed its grooming threshold |
 | `REPAIR:` | a canonical file is missing, lost its manifest, or a bootstrap step was never completed |
 | `INDEX:` | a `docs/` file and the routing table disagree |
+| `CLONE:` | this clone of a `track-shared` node has not written `memory.md` or `session-log.md` yet. The writers create them on first use, so nothing is wrong |
 | `TOOLS:` | environment availability — advisory, not actionable |
 | `LOAD:` | what the always-loaded set costs, in words — an advisory measurement printed every run, deliberately without a threshold |
 | `PAYLOAD:` | the exact bytes `--load` writes, every line of its output included, against `PAYLOAD_MAX_BYTES` |
 | `HOOK:` | the session-start hook cannot deliver this output whole: the bytes over `HOOK_MAX_BYTES`, what the hook delivers instead, and the two levers that shrink it |
 
-No finding prints on pass. The recent entries and the `LOAD:`, `PAYLOAD:`, and `HOOK:` lines are information, not flags. The log tail prints last, under a `==== .agent/session-log.md, newest <n> entries ====` marker. `--tail <n>` prints `n` entries for one run in place of `TAIL_LINES`, and `--tail 0` prints none. **No finding reaches the exit status**, which is 0 for every node the check can read: this is information on the load path, not a completion gate. The one non-zero exit is a usage error — a root holding no `.agent/` — which is not a finding about a node and must never be reported as one. A linked worktree whose `.agent` has no `session-log.md` reports the main checkout's node instead, under a `WORKTREE:` line naming it, and never asks to repair files that live there (`scripts/docs/runtime.md`). The entry point requires repair before relying on affected context. Checkpoint policy determines whether advisory maintenance blocks completion.
+No finding prints on pass. The recent entries and the `CLONE:`, `LOAD:`, `PAYLOAD:`, and `HOOK:` lines are information, not flags. The log tail prints last, under a `==== .agent/session-log.md, newest <n> entries ====` marker. `--tail <n>` prints `n` entries for one run in place of `TAIL_LINES`, and `--tail 0` prints none. **No finding reaches the exit status**, which is 0 for every node the check can read: this is information on the load path, not a completion gate. The one non-zero exit is a usage error — a root holding no `.agent/` — which is not a finding about a node and must never be reported as one. A linked worktree whose `.agent` has no `session-log.md` reports the main checkout's node instead, under a `WORKTREE:` line naming it, and never asks to repair files that live there (`scripts/docs/runtime.md`). The entry point requires repair before relying on affected context. Checkpoint policy determines whether advisory maintenance blocks completion.
 
 ## Structured findings
 

@@ -18,7 +18,7 @@ A `.agent/` directory of markdown at the project root. Any agent reads it, any a
 
 **Portable across providers.** The format is files, so Claude Code, Cursor, Copilot, and Codex all read the same context through a thin entry point in each tool's own filename. The operating model's wiring matrix records what is actually verified per tool, with dates, instead of asserting it. Native tool memory's setting is switched off where the tool has one for it (Claude Code's is shipped and checked, and the matrix tracks the rest), requesting a single store rather than several.
 
-**Shareable without a platform.** A tracking mode, chosen once, decides what enters git. `track-shared` publishes purpose, rules, and docs for the team to review in a pull request, while memory and session logs stay personal to each developer.
+**Shareable without a platform.** A tracking mode, chosen once, decides what enters git. `track-shared` publishes purpose, rules, docs, and the node's scripts for the team to review in a pull request, while memory and session logs stay personal to each developer.
 
 **Checked, so it drifts less.** The agent writes context back as part of finishing work. A check on the load path reads the node's files rather than the agent's claims. It finds files past their grooming thresholds, a routing table that disagrees with the docs it routes, an index out of sync with its facts, bootstrap steps left half-done, and the native-memory setting still on.
 
@@ -27,7 +27,7 @@ A `.agent/` directory of markdown at the project root. Any agent reads it, any a
 ```
 Monday     Claude Code finishes a task and writes what it learned to .agent/
 Tuesday    Cursor reads the same .agent/ and picks up where that left off
-Thursday   A teammate pulls the repo; purpose, rules, and docs came with it
+Thursday   A teammate pulls the repo; purpose, rules, docs, and scripts came with it
 ```
 
 The design takes what native tool memory gets right: an index over one fact per file, with write-back at the end of a task. It adds what a shared repository needs: review, version history, and a format no vendor owns.
@@ -86,7 +86,7 @@ Run this inside the project:
 Read the .agent/ operating model at https://github.com/dmonteroh/dot-agent. Then bootstrap .agent/ for this project. Do the steps in order. Finish each one before starting the next.
 
 1. Explore the project: README, configs, source, and git history. Confirm your findings with me before writing anything. Include which preset fits, and what you could not infer.
-2. Ask me the tracking mode once. The three modes are ignore-all (.agent/ fully gitignored), track-shared (purpose/rules/docs shared, memory.md/memory/ and logs ignored), and track-all (everything committed). Also ask whether I want a generated index (`--indexes generated`) instead of the default manual mode (`--indexes manual`) — generated mode adds a rebuildable index cache over rules/ and docs/, at the cost of running `bash .agent/scripts/index.sh ensure` before each session's other reads.
+2. Ask me the tracking mode once. The three modes are ignore-all (.agent/ fully gitignored), track-shared (purpose/rules/docs/scripts shared, memory.md/memory/ and logs ignored), and track-all (everything committed). Also ask whether I want a generated index (`--indexes generated`) instead of the default manual mode (`--indexes manual`) — generated mode adds a rebuildable index cache over rules/ and docs/, at the cost of running `bash .agent/scripts/index.sh ensure` before each session's other reads.
 3. Clone the source repo. Then run `bash scripts/node.sh init --preset <name> --mode <mode> [--indexes manual|generated] <this project's path>` from the clone. It creates .agent/, stamps its manifest, and writes the matching gitignore entries. <name> is the preset we settled in step 1: software-development, academic-research, or domain-knowledge, and no other name. Give an absolute path, since you are running from the clone. Read what it prints before going on. If it refuses because .agent/ already exists, stop and tell me. An existing node takes the update prompt, not this one.
 4. Adapt the preset that node.sh copied into rules/contract.md. Keep its Kernel intact. Fill Project guardrails. Configure .agent/scripts/checks.sh with the exact project commands, and point the guardrails at its check names. Configure verify.conf for the test runner's output. The starter driver deliberately refuses to pass.
 5. Move contract.md's `## Quality bar` section into rules/quality-bar.md. After the move, that section is gone from contract.md and the rubric loads on demand.
@@ -100,7 +100,7 @@ Ask me anything you can't infer. Don't guess.
 
 The tracking mode in step 2 is the gitignore practice: it decides what enters git, once, at bootstrap, and `node.sh init` writes it. See [Tracking modes](operating-model.md#tracking-modes) for the exact gitignore each mode writes.
 
-`node.sh init` also wires a session-start hook into Claude Code and Codex, so a session starts with the node already loaded instead of depending on the agent to run the first step. It follows the tracking mode. In `track-shared` and `track-all` it goes in `.claude/settings.json` and `.codex/hooks.json`, committed for the whole team. In `ignore-all` it goes in `.claude/settings.local.json` and `.codex/hooks.json`, listed in `.git/info/exclude` so they stay personal. Teammates on Claude Code need to do nothing beyond the `node.sh update` that installs the node's scripts in their checkout. Codex asks each developer to approve the hook once with `/hooks`. Until then it skips the hook, and the entry point loads the node as before. Pass `--hooks none` to `init` or `update` to leave it out. [`scripts/docs/session-start.md`](scripts/docs/session-start.md) has the details.
+`node.sh init` also wires a session-start hook into Claude Code and Codex, so a session starts with the node already loaded instead of depending on the agent to run the first step. It follows the tracking mode. In `track-shared` and `track-all` it goes in `.claude/settings.json` and `.codex/hooks.json`, committed for the whole team. In `ignore-all` it goes in `.claude/settings.local.json` and `.codex/hooks.json`, listed in `.git/info/exclude` so they stay personal. Teammates on Claude Code need to do nothing, since the node's scripts are committed too. Codex asks each developer to approve the hook once with `/hooks`. Until then it skips the hook, and the entry point loads the node as before. Pass `--hooks none` to `init` or `update` to leave it out. [`scripts/docs/session-start.md`](scripts/docs/session-start.md) has the details.
 
 ### Updating an existing node
 

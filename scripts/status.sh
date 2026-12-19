@@ -265,8 +265,16 @@ if [[ "${#conf_repair_messages[@]}" -gt 0 ]]; then
   done
 fi
 
-[[ -s "$memory" ]] || finding block CANONICAL_MEMORY_MISSING memory.md "missing/empty" "REPAIR: memory.md missing/empty"
-[[ -s "$log" ]] || finding block CANONICAL_LOG_MISSING session-log.md "missing/empty" "REPAIR: session-log.md missing/empty"
+# A clone of a track-shared node has neither private file until it writes one.
+unmade=""
+for private in memory.md session-log.md; do
+  if [[ ! -e "$agent/$private" ]] && command -v da_private_unmade >/dev/null && da_private_unmade "$agent" "$private"; then
+    unmade="$unmade $private"
+  fi
+done
+[[ -z "$unmade" || "$format" != text ]] || notes+="CLONE: not written in this checkout yet:$unmade. Git does not share them, and memory.sh new and checkpoint.sh create them on first use. Nothing to repair."$'\n'
+[[ -s "$memory" || "$unmade" == *memory.md* ]] || finding block CANONICAL_MEMORY_MISSING memory.md "missing/empty" "REPAIR: memory.md missing/empty"
+[[ -s "$log" || "$unmade" == *session-log.md* ]] || finding block CANONICAL_LOG_MISSING session-log.md "missing/empty" "REPAIR: session-log.md missing/empty"
 [[ -s "$contract" ]] || finding block CANONICAL_CONTRACT_MISSING rules/contract.md "missing/empty — restore it, the entry point loads it every session" "REPAIR: rules/contract.md missing/empty — restore it, the entry point loads it every session"
 if ! learned_dir_active && [[ ! -s "$learned" ]]; then
   finding block CANONICAL_LEARNED_MISSING rules/learned/ "missing/empty — restore the records, or rules/learned.md on a node that keeps no record directory; the entry point loads them every session" "REPAIR: rules/learned/ missing/empty — restore the records, or rules/learned.md on a node that keeps no record directory; the entry point loads them every session"

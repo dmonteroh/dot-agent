@@ -113,6 +113,7 @@ state=$(da_state_dir "$root") || exit 1
 lock="$state/checkpoint.lock"
 da_lock_wait "$lock" || { lock=""; exit 1; }
 log="$home/.agent/session-log.md"
+[ -f "$log" ] || da_make_private "$home/.agent" session-log.md || :
 [ -f "$log" ] && [ ! -L "$log" ] || refuse '.agent/session-log.md must be a regular initialized file' 'Restore it, or create the node with node.sh init, then run this call again'
 pending="$state/checkpoint.pending"
 last="$state/checkpoint.last"

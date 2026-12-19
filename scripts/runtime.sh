@@ -35,6 +35,46 @@ da__git_common_dir() {
     && CDPATH='' cd -- "$da_gc" 2>/dev/null && pwd -P)
 }
 
+# The header contracts of the two files a track-shared node keeps out of Git.
+da_log_header() {
+  cat <<'EOF'
+# Session log
+<!-- One entry per turn that changed files, newest last. Format: - [YYYY-MM-DD] (tool) <task, area, outcome — ≤25 words>. verify: pass|fail|n/a. The summary text never contains `verify:`; log.sh stamps the tag from --verify and rejects a summary that carries one. Append the model to the tool tag when the harness states one — (claude/sonnet). Never guess it. The verify tag records the observed check outcome. Name pre-existing failures in the summary without changing a failed check into a pass. No file lists, SHAs, test counts, reviewer verdicts, or narrative. Preferred writer: .agent/scripts/log.sh, which stamps the date and enforces the ceiling. With log.conf's LOG_INCLUDE_BRANCH=true it also stamps `branch: <name>.` before verify, read from git, and `log.sh --session <id>` stamps `session: <id>.` after it. -->
+EOF
+}
+
+da_memory_header() {
+  cat <<'EOF'
+# Memory
+<!-- Index only, one line per fact file, newest last. Reorder by relevance only when grooming. Format: - [Title](memory/slug.md) — hook. No prose, no facts inline: a fact that lives only as a line here and not as its own file under memory/ is not recorded. Delete the line when its file is deleted. Preferred writer: .agent/scripts/memory.sh new (scaffolds the fact file and its index line together). This contract covers memory/ too, so fact files carry no header of their own. Each holds one durable fact under date, scope, and type frontmatter. Keep a fact only if work in this node changes when it is true: one carried in from another repo or a migration earns its place again or is dropped. Before writing, search purpose, rules, routed docs, source, and existing facts. If one already states it, update that source or its routing, write no fact, and say which source states it. A defect fixed in the harness or a tool creates no compensating fact. Two halves that would be superseded at different times are two files. Supersede in place with .agent/scripts/memory.sh supersede --slug <slug> --fact "…", which rewrites the fact, restamps the date, and keeps the filename. No dated narratives, no command output, no history. As small as the fact allows. Stable knowledge about how the system works goes to docs/ without a pointer fact; architecture.md already routes it. type: reference points outward at a URL, dashboard, ticket, or spec the node does not own: checked for reachability, not superseded like a fact. -->
+EOF
+}
+
+# da_private_unmade NODE FILE: succeeds when FILE, memory.md or session-log.md,
+# is absent from the .agent directory NODE because this clone has not written
+# it yet. Git never carries either file under track-shared. A missing index
+# beside existing facts is damage, and so is a missing file in any other mode.
+da_private_unmade() {
+  [ "$#" -eq 2 ] || { echo "runtime.sh: da_private_unmade needs a node and a file name" >&2; return 2; }
+  [ ! -e "$1/$2" ] && [ ! -L "$1/$2" ] || return 1
+  grep -m1 '^  mode:' "$1/purpose.md" 2>/dev/null | grep -Eq '^  mode:[[:space:]]*track-shared([[:space:]]|$)' || return 1
+  [ "$2" != memory.md ] || ! ls "$1"/memory/*.md >/dev/null 2>&1
+}
+
+# da_make_private NODE FILE: writes that file with its header when it is
+# unmade. Two callers at once leave one whole file.
+da_make_private() {
+  da_private_unmade "$@" || return 1
+  da_mp_temp="$1/.$2.new.$$"
+  case "$2" in
+  memory.md) da_memory_header >"$da_mp_temp" ;;
+  session-log.md) da_log_header >"$da_mp_temp" ;;
+  *) return 2 ;;
+  esac && mv -n "$da_mp_temp" "$1/$2"
+  rm -f "$da_mp_temp"
+  [ -f "$1/$2" ]
+}
+
 # da_node_home ROOT: the physical checkout whose .agent holds ROOT's session
 # log, memory, and state. That is ROOT, except in a linked worktree whose
 # .agent has no session log of its own: Git checks out only a node's tracked
@@ -52,7 +92,8 @@ da_node_home() {
   da_nh_common=$(da__git_common_dir "$da_nh_root") || da_nh_common=""
   da_nh_main=${da_nh_common%/.git}
   if [ "$da_nh_top" = "$da_nh_root" ] && [ "${da_nh_common##*/}" = .git ] && [ "$da_nh_main" != "$da_nh_root" ] \
-    && [ ! -L "$da_nh_main/.agent" ] && [ -f "$da_nh_main/.agent/purpose.md" ] && [ -f "$da_nh_main/.agent/session-log.md" ]; then
+    && [ ! -L "$da_nh_main/.agent" ] && [ -f "$da_nh_main/.agent/purpose.md" ] \
+    && { [ -f "$da_nh_main/.agent/session-log.md" ] || da_private_unmade "$da_nh_main/.agent" session-log.md; }; then
     printf '%s\n' "$da_nh_main"
     return 0
   fi

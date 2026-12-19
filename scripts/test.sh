@@ -210,8 +210,8 @@ gi_ignore="$WORK/init-software-development-ignore-all/.gitignore"
 [ "$(cat "$gi_ignore" 2>/dev/null)" = ".agent/" ] && pass "ignore-all: gitignore is exactly '.agent/'" || fail "ignore-all: gitignore is exactly '.agent/'"
 
 gi_shared="$WORK/init-software-development-track-shared/.gitignore"
-expected_shared=$(printf '.agent/*\n!.agent/purpose.md\n!.agent/rules/\n!.agent/docs/')
-[ "$(cat "$gi_shared" 2>/dev/null)" = "$expected_shared" ] && pass "track-shared: gitignore matches the 4-line allowlist" || fail "track-shared: gitignore matches the 4-line allowlist"
+expected_shared=$(printf '.agent/*\n!.agent/purpose.md\n!.agent/rules/\n!.agent/docs/\n!.agent/scripts/')
+[ "$(cat "$gi_shared" 2>/dev/null)" = "$expected_shared" ] && pass "track-shared: gitignore matches the 5-line allowlist" || fail "track-shared: gitignore matches the 5-line allowlist"
 
 gi_all="$WORK/init-software-development-track-all/.gitignore"
 [ ! -e "$gi_all" ] && pass "track-all: no gitignore created" || fail "track-all: no gitignore created"
@@ -227,7 +227,7 @@ root3="$WORK/gitignore-preserve-shared"
 mkdir -p "$root3"
 printf 'foo\n' >"$root3/.gitignore"
 "$NODE" init --preset software-development --mode track-shared "$root3" >/dev/null 2>&1
-expected3=$(printf 'foo\n\n.agent/*\n!.agent/purpose.md\n!.agent/rules/\n!.agent/docs/')
+expected3=$(printf 'foo\n\n.agent/*\n!.agent/purpose.md\n!.agent/rules/\n!.agent/docs/\n!.agent/scripts/')
 [ "$(cat "$root3/.gitignore" 2>/dev/null)" = "$expected3" ] && pass "track-shared: pre-existing gitignore content preserved" || fail "track-shared: pre-existing gitignore content preserved"
 
 root4="$WORK/gitignore-fresh-ignore"
@@ -3140,7 +3140,7 @@ for v63_test in "$reporoot"/scripts/tests/*-v63.sh; do
 done
 
 ran=$((PASS + FAIL))
-EXPECTED_CHECKS=1384
+EXPECTED_CHECKS=1380
 if [ "$ran" -ne "$EXPECTED_CHECKS" ]; then
   printf 'FAIL check count: expected %d, ran %d — a check was added, removed, or stopped running\n' "$EXPECTED_CHECKS" "$ran"
   FAIL=$((FAIL + 1))

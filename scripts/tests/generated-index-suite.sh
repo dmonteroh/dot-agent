@@ -536,15 +536,9 @@ i58base=$(git -C "$i58src" symbolic-ref --short HEAD)
 
 i58clone="$WORK/i58-clone"
 git clone -q "$i58src" "$i58clone"
-[ ! -e "$i58clone/.agent/scripts/index.sh" ] \
-  && pass "clone: a fresh clone of a track-shared node starts without index.sh (gitignored)" \
-  || fail "clone: a fresh clone of a track-shared node starts without index.sh (gitignored)"
-"$NODE" update "$i58clone" >"$WORK/i58-clone-update.out" 2>&1
-rc=$?
-[ "$rc" -eq 0 ] && pass "clone: node.sh update exits 0" || fail "clone: node.sh update exits 0 (rc=$rc)"
 [ -x "$i58clone/.agent/scripts/index.sh" ] \
-  && pass "clone: node.sh update obtains index.sh" \
-  || fail "clone: node.sh update obtains index.sh"
+  && pass "clone: a fresh clone of a track-shared node carries index.sh" \
+  || fail "clone: a fresh clone of a track-shared node carries index.sh"
 "$i58clone/.agent/scripts/index.sh" ensure --root "$i58clone" >"$WORK/i58-clone-ensure.out" 2>"$WORK/i58-clone-ensure.err"
 rc=$?
 [ "$rc" -eq 0 ] && [ -f "$i58clone/.agent/indexes/current.md" ] \
@@ -553,15 +547,9 @@ rc=$?
 
 i58wt="$WORK/i58-worktree"
 git -C "$i58src" worktree add -q -b i58-branch "$i58wt" "$i58base"
-[ ! -e "$i58wt/.agent/scripts/index.sh" ] \
-  && pass "worktree: a fresh worktree of a track-shared node starts without index.sh (gitignored)" \
-  || fail "worktree: a fresh worktree of a track-shared node starts without index.sh (gitignored)"
-"$NODE" update "$i58wt" >"$WORK/i58-wt-update.out" 2>&1
-rc=$?
-[ "$rc" -eq 0 ] && pass "worktree: node.sh update exits 0" || fail "worktree: node.sh update exits 0 (rc=$rc)"
 [ -x "$i58wt/.agent/scripts/index.sh" ] \
-  && pass "worktree: node.sh update obtains index.sh" \
-  || fail "worktree: node.sh update obtains index.sh"
+  && pass "worktree: a fresh worktree of a track-shared node carries index.sh" \
+  || fail "worktree: a fresh worktree of a track-shared node carries index.sh"
 "$i58wt/.agent/scripts/index.sh" ensure --root "$i58wt" >"$WORK/i58-wt-ensure.out" 2>"$WORK/i58-wt-ensure.err"
 rc=$?
 [ "$rc" -eq 0 ] && [ -f "$i58wt/.agent/indexes/current.md" ] \

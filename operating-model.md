@@ -352,7 +352,7 @@ How much of `.agent/` enters git is a per-node choice, made once at bootstrap an
 | Mode | Git behavior | When |
 | --- | --- | --- |
 | `ignore-all` | `.agent/` fully ignored, including `memory.md` and `memory/` (`.gitignore` or `.git/info/exclude`) | Public repos, and teams where the tree is personal |
-| `track-shared` | Track `purpose.md`, `rules/` (incl. `learned.md`), `docs/`. Ignore `memory.md`, `memory/`, `session-log.md`, `archive/`, everything else | Multi-dev teams sharing knowledge, keeping personal state private |
+| `track-shared` | Track `purpose.md`, `rules/` (incl. `learned.md`), `docs/`, `scripts/`. Ignore `memory.md`, `memory/`, `session-log.md`, `archive/`, everything else | Multi-dev teams sharing knowledge, keeping personal state private |
 | `track-all` | Everything committed, including `memory.md` and `memory/` | Solo private repos: full history, free backup |
 
 The `track-shared` gitignore the bootstrap writes:
@@ -362,6 +362,7 @@ The `track-shared` gitignore the bootstrap writes:
 !.agent/purpose.md
 !.agent/rules/
 !.agent/docs/
+!.agent/scripts/
 ```
 
 This is an allowlist: `.agent/*` ignores everything, and only the negated lines are un-ignored. `memory/` needs no negation of its own — a directory nobody negates is ignored by default, the same way `memory.md` already is. The design fails safe: a new file or directory stays private until someone explicitly tracks it.
@@ -426,7 +427,7 @@ Run `scripts/node.sh update [--indexes generated]`. It reads the manifest, compa
 
 Omitting `--indexes` preserves the manifest value. Passing `--indexes generated` selects generated mode during migration or adopts it on a current-version node. The command extracts learned-rule records, backfills doc hooks, adds ignore rules, regenerates the aggregate, and checks it before untracking. Generated-to-manual conversion remains the explicit procedure in `scripts/docs/node.md#reverting-to-manual-mode`.
 
-A fresh `track-shared` clone or worktree carries no `.agent/scripts/`. Both current-version refreshes and version migrations install all managed helpers. Missing starter confs are seeded without overwriting existing confs.
+A fresh `track-shared` clone carries `.agent/scripts/` and needs no install step. On a node from before v6.4, `update` adds the `.gitignore` line that shares them. Both current-version refreshes and version migrations install all managed helpers. Missing starter confs are seeded without overwriting existing confs.
 
 For a version gap, update applies the mechanical migrations and writes `migration_target`. It leaves `version` unchanged until `finalize`, so an interrupted migration remains visible. The closing output names the remaining reconciliation work and the final command.
 
@@ -554,7 +555,7 @@ Add structure only when the work needs it. Once any node exists, adding another 
 
 ### Solo vs. team
 
-For solo developers, each project's node is personal. For teams, each repo node picks a [tracking mode](#tracking-modes): `ignore-all` keeps the node personal, `track-shared` publishes purpose, rules, and docs as reviewable team knowledge while memory and logs stay private.
+For solo developers, each project's node is personal. For teams, each repo node picks a [tracking mode](#tracking-modes): `ignore-all` keeps the node personal, `track-shared` publishes purpose, rules, docs, and scripts as reviewable team knowledge while memory and logs stay private.
 
 ---
 

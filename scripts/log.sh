@@ -157,7 +157,7 @@ if [ "$summary_words" -gt "$SUMMARY_MAX_WORDS" ]; then
 fi
 
 log="$root/.agent/session-log.md"
-if [ ! -f "$log" ]; then
+if [ ! -f "$log" ] && ! da_private_unmade "$root/.agent" session-log.md; then
   refuse "$log does not exist, and log.sh writes only to an initialized node" 'Pass the folder that holds .agent/ as the last argument'
 fi
 
@@ -180,6 +180,7 @@ state=$(da_state_dir "$root") || exit 1
 log_lock="$state/checkpoint.lock"
 da_lock_wait "$log_lock" || exit 1
 trap 'da_unlock "$log_lock"' EXIT
+[ -f "$log" ] || da_make_private "$root/.agent" session-log.md || refuse 'could not create .agent/session-log.md' 'Check that .agent/ is writable, then run this call again'
 printf '%s\n' "$entry" >>"$log" || refuse 'could not append the entry' 'Check that .agent/session-log.md is writable, then run this call again'
 
 echo "log.sh: appended session-log entry for $date_stamp"
