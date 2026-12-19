@@ -17,6 +17,7 @@ check() { # name, then a command that must succeed
 }
 g() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 route() { bash .agent/scripts/docs.sh route --query "$@" 2>"$tmp/err"; }
+route_bare() { bash .agent/scripts/docs.sh route --query "$@" 2>&1; }
 lookup() { bash .agent/scripts/memory.sh lookup --query "$@" 2>"$tmp/err"; }
 rows() { grep -E '^(PROJECT|TOPIC|FACT): ' || true; }
 
@@ -65,6 +66,9 @@ FACT: memory/chargeback-replay.md'
     test "$best|$all" = "exact	docs/recovery.md|docs/recovery.md .agent/memory/chargeback-replay.md "
   check "$indexes: a match in the index alone leads to its fact and version" \
     test "$(lookup zebra --project)" = "exact	.agent/memory/chargeback-replay.md	$(git hash-object .agent/memory/chargeback-replay.md)	- [Chargeback replay](memory/chargeback-replay.md) — the zebra setting"
+  # No file can be written under this limit, as in a read-only sandbox.
+  check "$indexes: topic search works where nothing can be written" \
+    test "$(ulimit -f 0; route_bare 'chargeback replay' | rows)" = "$wanted"
   g worktree add -q -b "w-$indexes" "$tmp/worktree $indexes"
   printf '# Recovery\n\nThe replay window is twonewhours.\n' >"$tmp/worktree $indexes/docs/recovery.md"
   check "$indexes: a linked worktree searches its own project files" \

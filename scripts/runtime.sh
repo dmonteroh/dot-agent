@@ -600,7 +600,9 @@ da_unlock() {
 # "retry". A word holding a digit or punctuation is an identifier, returned as
 # it is. memory.sh lookup and docs.sh route both match words through it.
 da_stem_awk() {
-  cat <<'EOF'
+  # A here-document needs a writable temporary folder, which a read-only
+  # sandbox lacks, and topic search must work there.
+  printf '%s\n' '
   function stem(w,   b) {
     if (w !~ /^[a-z]+$/ || length(w) < 4) return w
     if (w ~ /ies$/ && length(w) > 4) w = substr(w, 1, length(w) - 3) "y"
@@ -618,8 +620,7 @@ da_stem_awk() {
     }
     if (length(w) > 4 && w ~ /e$/) w = substr(w, 1, length(w) - 1)
     return w
-  }
-EOF
+  }'
 }
 
 # da_doc_citations DOC: what a doc cites, one per line as its author spelled
@@ -735,7 +736,7 @@ da_project_sources() {
       rc=3
       da_refuse "the project source at $from $why, so it was not searched" "Fix that link, or remove the words Project source" || :
     fi
-  done <<<"$found"
+  done < <(printf '%s\n' "$found")
   [ "${#paths[@]}" -gt 0 ] || return "$rc"
   # Git answers once for every path: a regular file, and not one in conflict.
   while IFS= read -r -d '' entry; do
