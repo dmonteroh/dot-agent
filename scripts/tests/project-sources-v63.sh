@@ -56,6 +56,9 @@ DOC
   wanted='PROJECT: docs/recovery.md:3 | Chargeback replay
 FACT: memory/chargeback-replay.md'
   check "$indexes: a word found only in a project source leads to its section" test "$(route 'chargeback replay' | rows)" = "$wanted"
+  rule='If a FACT disagrees with a PROJECT file, the file is the project'"'"'s answer. Use it and report the difference.'
+  check "$indexes: the overview says which answer holds only when both kinds are listed" \
+    test "$(route 'chargeback replay' | grep -cxF "$rule")$(route 24 | grep -cF 'If a FACT')$(route 'six hours' "$tmp/clone $indexes" | grep -cF 'If a FACT')" = 100
   hidden=$(for name in nested fenced commented ordinary untracked outside; do route "hidden$name" | rows; done)
   check "$indexes: only a Project source link of its own opens a file" test -z "$hidden"
   check "$indexes: a clone finds the project source without the private fact" \

@@ -626,12 +626,13 @@ route)
           }
         }
         # The closing lines name more kinds when project sources exist.
-        remaining = 4000 - (sources || skipped ? 350 : 250)
+        remaining = 4000 - (sources || skipped ? 480 : 250)
         offer("Paths relative to .agent/" (sources ? ". PROJECT paths start at the project root" : ""), "header")
         if (explain) print "Distinct search terms: " n+0 >> "/dev/stderr"
       }
       function offer(text, kind, key) {
         if (length(text) + 1 > remaining) { omitted[kind]++; return }
+        shown_kind[kind] = 1
         remaining -= length(text) + 1
         print text
         if (explain && key != "") print key, why[key] >> "/dev/stderr"
@@ -737,6 +738,8 @@ route)
             offer("FACT: " fact, "facts", fact)
             have_match = 1
           }
+        if (shown_kind["project sources"] && shown_kind["facts"])
+          print "If a FACT disagrees with a PROJECT file, the file is the project\047s answer. Use it and report the difference."
         other = "Other docs/ (including weaker matches):"
         for (j = 1; j <= count; j++) {
           if (rank[names[j]] < 0) continue

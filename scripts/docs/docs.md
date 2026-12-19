@@ -57,7 +57,7 @@ A project often already documents the answer outside the node. An area guide ope
 - Project source [Payment recovery](../../docs/recovery.md)
 ```
 
-The overview then shows the best section of that file as `PROJECT: docs/recovery.md:12 | Chargeback replay`, with the path written from the project root. Nothing is copied into the node. The search reads the working file each time, so a pulled or uncommitted edit counts at once. On an equal score a project source comes before a guide, and facts stay in their own group below. Remove the words `Project source` to withdraw a file and keep the link.
+The overview then shows the best section of that file as `PROJECT: docs/recovery.md:12 | Chargeback replay`, with the path written from the project root. Nothing is copied into the node. The search reads the working file each time, so a pulled or uncommitted edit counts at once. On an equal score a project source comes before a guide, and facts stay in their own group below. When both a project source and a fact are listed, one line says that the project file holds the answer if they disagree and that the difference should be reported. The fact itself is never changed. Remove the words `Project source` to withdraw a file and keep the link.
 
 - The link sits alone on its line, in a guide that topic search reads. Comments, fenced examples and ordinary links open nothing, and links inside a project source are not followed.
 - The target is a plain relative path to a `.md` file, with no spaces, URL escapes, title or `#` fragment.
@@ -71,7 +71,7 @@ Add `--explain` to see the distinct term count, score and matched field counts f
 
 A project without area docs can still have memory facts. Open the matching facts directly. On a miss or omission in that project, check `memory.md`. A routing table may not exist yet.
 
-The overview allows 4,000 bytes, reserving 250 for omission counts and fallback instructions, or 350 when the node has project sources. Both are chosen defaults. It prioritizes `ANY` catalogs, then detailed topics, matching fact paths and other doc names. A fenced example is searchable body text and cannot supply a heading or replace a hook. Exact path results have their own output outside the overview. A miss or omission includes fallback instructions. Open the relevant sources directly when the results cover the task. Consult `docs/architecture.md` and `memory.md` for gaps or omitted catalogs. The command scans current files without needing a generated cache. It prints no fact or doc body text. As with all search results, verify the source before acting.
+The overview allows 4,000 bytes, reserving 250 for omission counts and fallback instructions, or 480 when the node has project sources. Both are chosen defaults. It prioritizes `ANY` catalogs, then detailed topics, matching fact paths and other doc names. A fenced example is searchable body text and cannot supply a heading or replace a hook. Exact path results have their own output outside the overview. A miss or omission includes fallback instructions. Open the relevant sources directly when the results cover the task. Consult `docs/architecture.md` and `memory.md` for gaps or omitted catalogs. The command scans current files without needing a generated cache. It prints no fact or doc body text. As with all search results, verify the source before acting.
 
 Add `--paths` or `--base` for exact citations, independent of topic ranking. Each match prints one line per routed doc and cited path.
 
