@@ -87,7 +87,7 @@ check "custom test paths retain grep word boundaries" \
 cp "$repo_root/scripts/review.conf" "$bin/review.conf"
 
 helpers="$tmp/helpers"
-mkdir -p "$helpers/src" "$helpers/tests" "$helpers/.agent/docs"
+mkdir -p "$helpers/src" "$helpers/test" "$helpers/tests/checkout" "$helpers/.agent/docs"
 git -C "$helpers" init -q
 git -C "$helpers" config user.email test@example.invalid
 git -C "$helpers" config user.name test
@@ -98,6 +98,9 @@ printf 'export function buildOrderFixture() { return {}; }\nexport function shar
 printf 'def make_user():\n    return {}\n\ndef test_user():\n    assert make_user() == {}\n' >"$helpers/tests/test_users.py"
 printf 'package x\n\nfunc NewServer() {}\n\nfunc TestServer(t *testing.T) {}\n' >"$helpers/tests/server_test.go"
 printf 'fail() { echo no; }\n' >"$helpers/tests/run-test.sh"
+printf 'const test = require("node:test");\ntest("users", () => {});\n' >"$helpers/test/users.js"
+printf '#[test]\nfn users() {}\n' >"$helpers/tests/users.rs"
+printf '#[test]\nfn checkout() {}\n' >"$helpers/tests/checkout/main.rs"
 printf '| helper | path |\n|---|---|\n| sharedListed | tests/order.test.ts |\n' >"$helpers/.agent/docs/test-catalog.md"
 set +e
 helpers_out=$("$bin/review.sh" --base "$helpers_base" --root "$helpers" 2>&1)
@@ -111,6 +114,8 @@ check "Python and Go test helpers are candidates and their test cases are not" \
   'grep -q "CATALOG_CANDIDATE tests/test_users.py new test helper .make_user." <<<"$helpers_out" && grep -q "CATALOG_CANDIDATE tests/server_test.go new test helper .NewServer." <<<"$helpers_out" && ! grep -q "helper .test_user.\|helper .TestServer." <<<"$helpers_out"'
 check "shell test files and test files draw no TEST_COVERAGE" \
   '! printf "%s\n" "$helpers_out" | grep "run-test.sh" | grep -v "^REVIEW: TEST_KEPT " >/dev/null && ! grep -q "TEST_COVERAGE tests/" <<<"$helpers_out"'
+check "Node and Cargo test targets retain their directory conventions" \
+  'grep -qF "REVIEW: TEST_KEPT test/users.js " <<<"$helpers_out" && grep -qF "REVIEW: TEST_KEPT tests/users.rs " <<<"$helpers_out" && grep -qF "REVIEW: TEST_KEPT tests/checkout/main.rs " <<<"$helpers_out"'
 
 sed 's/^MAX_FINDINGS=.*/MAX_FINDINGS=1/' "$bin/review.conf" >"$bin/review.conf.tmp"
 mv "$bin/review.conf.tmp" "$bin/review.conf"
@@ -150,13 +155,14 @@ check "comment gate retains ownership of blocking status" \
 review_conf_set() { sed "s|^$1=.*|$1=$2|" "$repo_root/scripts/review.conf" >"$bin/review.conf"; }
 
 scratch="$tmp/scratch"
-mkdir -p "$scratch/src" "$scratch/tests"
+mkdir -p "$scratch/src" "$scratch/tests" "$scratch/docs/design/empty-state"
 git -C "$scratch" init -q
 git -C "$scratch" config user.email test@example.invalid
 git -C "$scratch" config user.name test
 printf 'export const pay = 1;\n' >"$scratch/src/pay.ts"
 printf 'pay;\n' >"$scratch/tests/kept.test.ts"
 printf 'pay;\n' >"$scratch/tests/gone.test.ts"
+printf '# Empty state\n' >"$scratch/docs/design/empty-state/spec.md"
 printf 'tmp/scratch/ignored/\n' >"$scratch/.gitignore"
 git -C "$scratch" add . && git -C "$scratch" commit -qm base
 scratch_base=$(git -C "$scratch" rev-parse HEAD)
@@ -176,6 +182,50 @@ check "an unignored scratch file is no candidate of its own" \
   '! grep -q "tmp/scratch/pay.test.ts" <<<"$scratch_out"'
 check "a scratch test is not a changed kept test, and the source is told how to prove the change" \
   'grep -qx "REVIEW: TEST_COVERAGE src/pay.ts no changed test file was detected; prove the change with a scratch test, or name the kept test that covers it" <<<"$scratch_out"'
+
+printf '\nEmpty state design.\n' >>"$scratch/docs/design/empty-state/spec.md"
+printf '# Pay design\n' >"$scratch/docs/design/pay.spec.markdown"
+printf '# Test notes\n' >"$scratch/tests/notes.MD"
+printf '# Test examples\n' >"$scratch/tests/examples.mdx"
+for test_pattern in default '[.][mM]'; do
+  if [ "$test_pattern" != default ]; then
+    review_conf_set TEST_PATH_RE "$test_pattern"
+  fi
+  markdown_out=$("$bin/review.sh" --base "$scratch_base" --root "$scratch" 2>&1)
+  check "Markdown changes cannot count as tests with the $test_pattern test pattern" \
+    '! grep -q "^REVIEW: TEST_KEPT " <<<"$markdown_out" && grep -q "^REVIEW: TEST_COVERAGE src/pay.ts no changed test file was detected;" <<<"$markdown_out"'
+done
+cp "$repo_root/scripts/review.conf" "$bin/review.conf"
+
+printf '{"pay": 1}\n' >"$scratch/tests/pay.test.json"
+mkdir -p "$scratch/tests/common"
+printf 'export const fixture = 1;\n' >"$scratch/tests/pay-fixture.ts"
+printf 'pub fn fixture() {}\n' >"$scratch/tests/common/mod.rs"
+mkdir -p "$scratch/lib"
+printf 'export const count = 1;\n' >"$scratch/lib/contest.ts"
+for test_pattern in default legacy; do
+  if [ "$test_pattern" = legacy ]; then
+    {
+      printf '%s\n' 'TEST_PATH_RE=(^|/)(test|tests|spec|specs)/|(^|/)[^/]*(test|spec)\.[^/]+$'
+      cat "$repo_root/scripts/review.conf"
+    } >"$bin/review.conf"
+  fi
+  fixture_out=$("$bin/review.sh" --base "$scratch_base" --root "$scratch" 2>&1)
+  check "test directories and partial names do not make fixtures, data, or source files tests with the $test_pattern test pattern" \
+    '! grep -q "^REVIEW: TEST_KEPT " <<<"$fixture_out" && grep -q "^REVIEW: TEST_COVERAGE src/pay.ts no changed test file was detected;" <<<"$fixture_out"'
+done
+cp "$repo_root/scripts/review.conf" "$bin/review.conf"
+
+mkdir -p "$scratch/custom"
+printf 'check_panel\n' >"$scratch/custom/entry.rb"
+{
+  printf '%s\n' 'TEST_PATH_RE=(^|/)(test|tests|spec|specs)/|(^|/)[^/]*(test|spec)\.[^/]+$|^custom/entry\.rb$'
+  cat "$repo_root/scripts/review.conf"
+} >"$bin/review.conf"
+extended_out=$("$bin/review.sh" --base "$scratch_base" --root "$scratch" 2>&1)
+check "an extension of the legacy pattern preserves the custom test and rejects non-tests" \
+  '[ "$(grep -c "^REVIEW: TEST_KEPT " <<<"$extended_out")" -eq 1 ] && grep -qF "REVIEW: TEST_KEPT custom/entry.rb " <<<"$extended_out"'
+cp "$repo_root/scripts/review.conf" "$bin/review.conf"
 
 printf 'pay + 1;\n' >>"$scratch/tests/kept.test.ts"
 printf 'pay;\n' >"$scratch/tests/new one.test.ts"

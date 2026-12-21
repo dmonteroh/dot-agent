@@ -5,8 +5,9 @@ unset CDPATH
 
 VERSION=6.3.0
 SOURCE_ROOTS=src
-TEST_PATH_RE='(^|/)(test|tests|spec|specs)/|(^|/)[^/]*(test|spec)\.[^/]+$'
+TEST_PATH_RE='(^|/)(([^/]+[._-])?(test|spec)s?|test[_-][^/]+|[^/]+(Test|Tests|Spec))\.(bash|c|cc|cjs|cpp|cs|cts|exs|go|java|js|jsx|kt|kts|lua|mjs|mts|php|py|rb|rs|scala|sh|swift|ts|tsx)$|\.bats$|(^|/)test/([^/]+/)*[^/]+\.(cjs|cts|js|mjs|mts|ts)$|(^|/)tests/([^/]+\.rs|[^/]+/main\.rs)$'
 default_test_re=$TEST_PATH_RE
+legacy_test_re='(^|/)(test|tests|spec|specs)/|(^|/)[^/]*(test|spec)\.[^/]+$'
 CATALOGS=auto
 MAX_FINDINGS=20
 SCRATCH_DIR=tmp/scratch
@@ -55,6 +56,11 @@ if [ -f "$conf" ]; then
   # An empty SCRATCH_DIR is a value: it turns the scratch prompts off.
   grep -q '^SCRATCH_DIR=' "$conf" && SCRATCH_DIR=$(conf_get SCRATCH_DIR)
 fi
+case "$TEST_PATH_RE" in
+  # A numeric backreference depends on the original capture group numbering.
+  *\\[1-9]*) ;;
+  "$legacy_test_re" | "$legacy_test_re|"*) TEST_PATH_RE=$default_test_re${TEST_PATH_RE#"$legacy_test_re"} ;;
+esac
 
 case "$MAX_FINDINGS" in
   "" | *[!0-9]*)
@@ -162,7 +168,10 @@ else
 fi
 
 is_test_path() {
-  if [[ "$TEST_PATH_RE" != "$default_test_re" || "$1" == *$'\n'* ]]; then
+  case "$1" in
+    *.[mM][dD] | *.[mM][dD][xX] | *.[mM][aA][rR][kK][dD][oO][wW][nN]) return 1 ;;
+  esac
+  if [ "$TEST_PATH_RE" != "$default_test_re" ]; then
     printf '%s\n' "$1" | grep -Eq "$TEST_PATH_RE"
   else
     [[ "$1" =~ $TEST_PATH_RE ]]
