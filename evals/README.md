@@ -103,6 +103,10 @@ Two modifier flags build harness-free control arms on the same fixtures: `--no-h
 
 Two classes. An **artifact assertion** names a checkable property of a named output document. A **trace assertion** names an event that should appear in the harness's record of the calls the agent made — that is what makes `bootstrap-once` measurable at all, since it produces no deliverable. Seventeen of the one hundred seventeen are trace assertions.
 
+Version 3 of both prompt sets preserves the prompts and assertion IDs. For `routing-finds-doc`, `grade.py` pairs Claude reads with their results and inspects completed Codex commands in `agent-stdout.txt`. A successful read must return both rows of the fixture guide. The answer must identify the internal release tool and tagging main. Review any mention of raw kubectl for meaning. A filename, a failed open and a guessed answer cannot establish retrieval. Missing raw evidence fails the evidence check and leaves actual retrieval unknown.
+
+Record the route taken, extra searches, tool calls, elapsed time and token usage separately. A direct topic lookup, a generated routes page or the full table can each lead to a successful read. Regrade every arm against the same snapshot in a separate workspace before comparing versions. Keep the historical scores.
+
 Each assertion carries a stable `id` (joins the arms), a `concept` (groups assertions testing the same property across evals, so a rollup does not double-count), the claim text, its class, and its grading mode. Anything string- or count-checkable is graded `auto`. Everything else is `manual` — and graded blind. A third file, `assertion-kinds.json`, tags each id as behavior, conformance, or information; it is kept beside the spec rather than inside it so the frozen spec stays frozen.
 
 The corpus supplies several of its own graders, which is what keeps the automated share high without a model in the loop. `comments.sh` settles the comment assertions by class count. `status.sh` settles node-health and flag-clearing assertions by reading its own flags. Beyond those, a `.agent/` tree diff settles the continuity and memory-admission assertions, a project tree diff settles scope, and the harness's call trace settles ordering — whether the catalog was read *before* the build, whether the bootstrap ran once. The grading copies of `status.sh` and `comments.sh` are snapshotted from this repository, never taken from the node under test, so a corpus revision cannot grade itself.
@@ -114,6 +118,7 @@ That leaves manual grading for what genuinely needs judgement: whether a constra
 | Piece | State |
 | --- | --- |
 | `spec.json` — 37 evals, 117 assertions; `heldout.json` — the same, reworded | complete |
+| [Trust at handoff](v6.4/trust-spec.json) | Checks whether a fresh session applies a user preference and leaves a directive from vendor notes outside durable memory. |
 | `fixtures.sh` — 15 fixtures at a pinned corpus revision, plus the two harness-free modifiers | complete |
 | `fixture_seed.py` — the contract and routing-table edits a fixture needs, and the premise check | complete |
 | `run.sh` — drives Claude Code and Codex directly, captures the artifact set, grades; `EVALS_SPEC` selects the prompt set | complete |

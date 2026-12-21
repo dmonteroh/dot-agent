@@ -15,13 +15,13 @@ Ask me which tracking mode to use before changing the project.
 Run the status check after setup. Resolve any REPAIR findings.
 ```
 
-Choose `track-shared` to share the project purpose, rules, and docs through Git while keeping memory and the session log local. Choose `ignore-all` to keep `.agent/` local or `track-all` to share memory and the session log too. [Tracking modes](operating-model.md#tracking-modes)
+Choose `track-shared` to share the project purpose, rules, docs, and the node's scripts through Git while keeping memory and the session log local. Choose `ignore-all` to keep `.agent/` local or `track-all` to share memory and the session log too. [Tracking modes](operating-model.md#tracking-modes)
 
 Your agent will run the installed scripts locally. The installer uses Python 3 to configure session-start hooks for Claude Code and Codex. Codex requires one-time hook approval per checkout. [Trust and permissions](operating-model.md#the-trust-contract) · [Hook setup](scripts/docs/session-start.md) · [Other tool entry points](operating-model.md#wiring-your-tools)
 
 ## Update an existing setup
 
-Paste this into your coding agent if the project already has `.agent/`. It also installs the local scripts in a fresh `track-shared` clone.
+Paste this into your coding agent if the project already has `.agent/`. After the update is committed, a fresh `track-shared` clone already holds the scripts.
 
 ```text
 Update this project’s dot-agent setup from https://github.com/dmonteroh/dot-agent.
@@ -53,7 +53,7 @@ A correction can become a project rule. A discovery about how the code works can
 
 ## How agents load and update context
 
-`AGENTS.md` and `CLAUDE.md` tell each tool how to load the same project files. With the default setup, each session starts with the project purpose, rules, memory index, and recent log entries. The agent then opens only the memory facts and docs that match the task. [Load order](operating-model.md#the-load-order)
+`AGENTS.md` and `CLAUDE.md` tell each tool how to load the same project files. With the default setup, each session starts with the project purpose, rules, memory index, and recent log entries. The agent then opens only the memory facts and docs that match the task. `docs.sh route --query "refund retry"` finds them by topic. It also searches the [project's own Markdown](scripts/docs/docs.md#project-docs), so a runbook stays in one place. [Load order](operating-model.md#the-load-order)
 
 As work changes the project, the agent updates the relevant docs or records a fact a later session will need. `status.sh` checks that the memory index matches its files and that the routing table matches the docs.
 

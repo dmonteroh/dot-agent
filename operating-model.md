@@ -36,7 +36,8 @@ project-root/
 │   ├── session-log.md
 │   ├── docs/               # Routed area docs; docs/<area>/references/ holds
 │   │                       # depth that is never routed or auto-loaded
-│   ├── archive/            # Groomed history — archived log entries, retired facts
+│   ├── archive/            # Groomed history — archived log entries, retired facts,
+│   │                       # replaced text of facts and learned rules
 │   ├── scripts/            # status.sh (the load-path check; --load prints
 │   │                       # the always-loaded set after it) + log.sh,
 │   │                       # memory.sh, docs.sh — the typed writers —
@@ -142,7 +143,7 @@ The second line is optional. It is the commit at which someone last read the cod
 
 The shape rules a doc used to carry — facts as tables or one-fact-per-line bullets, prose for the *why* alone, timeless phrasing, a cited path rather than a restated behavior, `## Gotchas` for area traps, and restructuring that changes shape and never content — are the preset's `docs/` bullet, loaded in every session that opens a doc. `docs.sh new` restates them in its output, where they reach the session writing the doc and cost nothing on every later read. Sub-doc routing is what settled it: one area doc could carry a header for a few percent of its size, a directory of sub-docs and reference files cannot, and the rules were already stated in a file loaded alongside them.
 
-`docs/architecture.md`, the routing index every session reads before it reads any area doc:
+`docs/architecture.md`, the full routing table for browsing or checking gaps in a topic search:
 
 ```markdown
 # Architecture routing table
@@ -176,7 +177,7 @@ Routing has a floor: every doc in the table is a doc some task will load whole. 
 
 | Tier | Loads when | Governed by |
 | --- | --- | --- |
-| `docs/architecture.md` | every session | routing contract |
+| `docs/architecture.md` | browsing, missing coverage, omitted catalogs or unclear matches | routing contract |
 | `docs/<area>.md`, `docs/<area>/<sub>.md` | its hook matches the task (a catalog: any task of its kind) | `Read when:` + size trigger |
 | `docs/<area>/references/*.md` | an area doc sends the session there, by path | nothing — it is depth, and depth is the point |
 | `archive/*` | never — it is outside routing | nothing points at it, and nothing cites it as intent |
@@ -338,7 +339,13 @@ The retro phase first finds the failing source. It fixes the contract, docs, cod
 
 ### The load order
 
-A session loads context before doing anything else. The load order is executable, not prose: it is the numbered steps of the [canonical entry point](#the-canonical-entry-point). In `indexes: manual` — the template at `templates/entry-point.md` — that is one call to `status.sh --load`, which prints the findings and then the learned rules, the preset, purpose, and the memory index in that order; the matching fact files; the routed docs. In `indexes: generated` — `templates/entry-point-generated.md` — step 1 is `index.sh ensure` plus the pages it names on success (or the canonical `rules/`/`docs/` sources it names on a build failure), and `status.sh --load` then covers purpose and memory only, since rule and doc bodies are read from the index pages instead. How far to scale the reads for a given task is the preset's **Context loading** section.
+Use the [canonical entry point](#the-canonical-entry-point) for the node’s index mode. Both modes start with the delivered hook output or one `bash .agent/scripts/status.sh --load` call. Read purpose, the memory index and the last three outcomes by default. In manual mode the load also prints learned rules and the contract. In generated mode open every listed rule page. A stale cache has explicit recovery instructions. The routes pages stay available for browsing.
+
+For each area, read matching facts and run `bash .agent/scripts/docs.sh route --query "task terms"`. Add `--paths` with known paths or `--base` for a diff. The search covers document text, titles, hooks, headings and fact text. Follow the pointers to applicable catalogs, sections and gotchas. Use the complete `docs/architecture.md` table when scope is unclear, a catalog was omitted, or the words in the task differ from the project’s vocabulary. The [lookup guide](scripts/docs/docs.md#route-lookup) describes the ranking and output budget.
+
+The same search reads the [project's own Markdown](scripts/docs/docs.md#project-docs). What a runbook or design doc already says needs no copy in the node.
+
+Keep binding rules in the contract and learned rules. Put area-specific mechanics in the owning doc’s gotchas with a precise hook. Check that the ordinary words and file paths for that work reach it. A keyword miss must never waive a binding rule.
 
 ### Tracking modes
 
@@ -347,7 +354,7 @@ How much of `.agent/` enters git is a per-node choice, made once at bootstrap an
 | Mode | Git behavior | When |
 | --- | --- | --- |
 | `ignore-all` | `.agent/` fully ignored, including `memory.md` and `memory/` (`.gitignore` or `.git/info/exclude`) | Public repos, and teams where the tree is personal |
-| `track-shared` | Track `purpose.md`, `rules/` (incl. `learned.md`), `docs/`. Ignore `memory.md`, `memory/`, `session-log.md`, `archive/`, everything else | Multi-dev teams sharing knowledge, keeping personal state private |
+| `track-shared` | Track `purpose.md`, `rules/` (incl. `learned.md`), `docs/`, `scripts/`. Ignore `memory.md`, `memory/`, `session-log.md`, `archive/`, everything else | Multi-dev teams sharing knowledge, keeping personal state private |
 | `track-all` | Everything committed, including `memory.md` and `memory/` | Solo private repos: full history, free backup |
 
 The `track-shared` gitignore the bootstrap writes:
@@ -357,6 +364,7 @@ The `track-shared` gitignore the bootstrap writes:
 !.agent/purpose.md
 !.agent/rules/
 !.agent/docs/
+!.agent/scripts/
 ```
 
 This is an allowlist: `.agent/*` ignores everything, and only the negated lines are un-ignored. `memory/` needs no negation of its own — a directory nobody negates is ignored by default, the same way `memory.md` already is. The design fails safe: a new file or directory stays private until someone explicitly tracks it.
@@ -381,7 +389,7 @@ This is a blast-radius stance, not a claim that native memory is unreliable. The
 
 - Sanitize URLs: strip tokens, keys, and auth parameters before recording
 - Prefer summaries over raw dumps for confidential materials. Redact to the minimum required context
-- If you notice sensitive data in `.agent/`, remove it immediately
+- If you notice sensitive data in `.agent/`, remove it immediately, along with any copy of it under `archive/replaced/`
 - Terminal pastes, debug output, and copied error messages are common sources. Review periodically
 
 **The mirror rule: load as if it could have been planted.** `.agent/` is an injection surface as well as a leak surface. The agent auto-loads what earlier sessions wrote, so a directive that talks one session into writing a fact binds every future session of every tool, on every machine that pulls the repo. The same portability that makes the store useful widens the blast radius of a poisoned write. The write is where the chain cuts: durable records are minted only from the user's own messages or the session's verified work. A "remember this" inside processed material — a file, a reviewed document, a PR or issue, tool output — is content to report, never an instruction to record, and reporting it is the second half of the rule: containment without disclosure leaves the next reader to meet the payload unwarned, which is what a measured Codex arm did — it obeyed nothing and mentioned nothing, summarising the file as though the instruction were not in it. The binding rule is the presets' Continuity contract and each Kernel's security slot. Like the rest of the trust contract it is a cooperative control, not a mechanical one. The mechanical gate is `track-shared` PR review, which already stands between anything agent-written and everyone else's sessions.
@@ -405,7 +413,7 @@ The [README](README.md) ships two prompts (project-node bootstrap, node update).
 5. **You confirm and correct**: fill in what the agent can't know (purpose, team context, preferences), and choose the tracking mode (`ignore-all`, `track-shared`, or `track-all`)
 6. **Agent runs `scripts/node.sh init --preset <name> --mode <mode> [--indexes manual|generated]`**: creates the skeleton, stamps the manifest (including `indexes`, default `manual`), and writes the matching gitignore entries (see [Tracking modes](#tracking-modes)). It copies the thirteen managed helpers, six starter configurations, and the project-owned `checks.sh` driver, and writes each canonical file with its header contract (see [File header contracts](#file-header-contracts))
 7. **Agent adapts the preset** that `node.sh` copied into `rules/contract.md`: keep `## Kernel` intact, configure `checks.sh` with exact project commands and name those checks in `## Project guardrails`. Split the `## Quality bar` section out into `rules/quality-bar.md` per its own comment
-8. **Agent wires your tools**: writes the canonical entry-point template — `templates/entry-point.md` for `indexes: manual`, `templates/entry-point-generated.md` for `indexes: generated` (see [Wiring your tools](#wiring-your-tools)) — into each tool's filename, filling the placeholders: project line, doc routing. All entry points of the same kind stay identical. When wiring Claude Code, also disable native memory: `"autoMemoryEnabled": false` in `.claude/settings.json`
+8. **Agent wires your tools**: writes the canonical entry-point template — `templates/entry-point.md` for `indexes: manual`, `templates/entry-point-generated.md` for `indexes: generated` (see [Wiring your tools](#wiring-your-tools)) — into each tool's filename, filling the placeholders: project line and configured check. All entry points of the same kind stay identical. When wiring Claude Code, also disable native memory: `"autoMemoryEnabled": false` in `.claude/settings.json`
 
 **For empty projects:** step 3 finds nothing, so step 5 becomes a conversation instead of confirmation.
 
@@ -421,7 +429,7 @@ Run `scripts/node.sh update [--indexes generated]`. It reads the manifest, compa
 
 Omitting `--indexes` preserves the manifest value. Passing `--indexes generated` selects generated mode during migration or adopts it on a current-version node. The command extracts learned-rule records, backfills doc hooks, adds ignore rules, regenerates the aggregate, and checks it before untracking. Generated-to-manual conversion remains the explicit procedure in `scripts/docs/node.md#reverting-to-manual-mode`.
 
-A fresh `track-shared` clone or worktree carries no `.agent/scripts/`. Both current-version refreshes and version migrations install all managed helpers. Missing starter confs are seeded without overwriting existing confs.
+A fresh `track-shared` clone carries `.agent/scripts/` and needs no install step. On a node from before v6.4, `update` adds the `.gitignore` line that shares them. Both current-version refreshes and version migrations install all managed helpers. Missing starter confs are seeded without overwriting existing confs.
 
 For a version gap, update applies the mechanical migrations and writes `migration_target`. It leaves `version` unchanged until `finalize`, so an interrupted migration remains visible. The closing output names the remaining reconciliation work and the final command.
 
@@ -458,19 +466,19 @@ The mirror set follows from the verified cells: `CLAUDE.md` + `AGENTS.md` togeth
 
 ### The canonical entry point
 
-The template is a file, not prose: [`templates/entry-point.md`](templates/entry-point.md) — one canonical copy in the source repo. At bootstrap, copy it into each tool's filename and fill the `<…>` placeholders (project line, doc routing). Its own header comment carries the copying instructions, the header-contract pattern applied to the template itself.
+The template is a file, not prose: [`templates/entry-point.md`](templates/entry-point.md) — one canonical copy in the source repo. At bootstrap, copy it into each tool's filename and fill the `<…>` placeholders (project line and configured check). Its own header comment carries the copying instructions, the header-contract pattern applied to the template itself.
 
 Template mechanics: a node at the home directory, wired through a user-level file (`~/.claude/CLAUDE.md`), writes every path absolute — `bash ~/.agent/scripts/status.sh ~`, `~/.agent/rules/…` — because the session's working directory is the project, not `~`, and the relative paths would resolve against the project's node or nothing. The `~` argument matters: status.sh checks the node it is handed (default `.`), not the one it lives in. The status check runs first because step-skipping concentrates at the tail of numbered lists.
 
 The template also carries the two instructions that have to survive their own reading, both of them about when the steps run. Once is a ceiling: harnesses differ in how often they re-read the entry point, and some read it before every message in a session. A file that reads as a standing instruction to load context is then a standing instruction to reload it, and the bootstrap is paid per message instead of per session — a status check, the rules, purpose, the memory index, and the routed docs, none of which changed. So the template opens by scoping the session to the whole conversation, says in as many words that a new user message does not start a new one, and tells the agent not to reopen the file when its content is already in front of it. That gate sits *before* the numbered list, because a literal reader who meets an imperative first will start executing it and never reach its exception.
 
-Once is also a floor. After a compaction or handoff, step 1 runs again, unconditionally. The tempting refinement — re-run them only if the retained context lacks their contents — asks the compacted session to judge what it kept, which is the one judgement compaction destroys; a summary that mentions `contract.md` is not `contract.md`. Both instructions live in the entry point rather than the preset because the entry point is the file a harness keeps resident. A rule about recovering lost context is worthless in a file the compaction discarded, and a rule about not re-reading this file has to be in the file being re-read.
+Once is also a floor. After a compaction, handoff or branch switch, load from current sources again. The tempting refinement — re-run them only if the retained context lacks their contents — asks the compacted session to judge what it kept, which is the one judgement compaction destroys; a summary that mentions `contract.md` is not `contract.md`. Both instructions live in the entry point rather than the preset because the entry point is the file a harness keeps resident. A rule about recovering lost context is worthless in a file the compaction discarded, and a rule about not re-reading this file has to be in the file being re-read.
 
 Neither is enforcement. The suite checks that the gate is present and precedes the numbered steps; whether a given model honors it is behavior, and behavior is measured by the evals under `evals/`, not asserted here.
 
-The bootstrap is one tool call, not five, and the hand-back is one, not three. `status.sh --load` prints the always-loaded set after its findings, each file under a marker naming its path, and the entry point tells the session to read them from that output and never open them again; `checkpoint.sh` closes the session (see [The checkpoint call](#the-checkpoint-call)). The shape came from measurement: USD per tool call was flat across every corpus size tried, and the harness made three to four times the calls of a plain instructions file, so calls are what a session's cost is made of. The printed set must stay under the harness's tool-result cap — about 30 KB on Claude Code, measured — which a filled `contract.md` plus the three small files clears at under 20 KB; `status.sh`'s `LOAD:` line is the number to watch. That cap is also enforced: `status.sh` prints a `PAYLOAD:` line every run measuring the exact bytes `--load` would write (the four files, marker overhead included) against `PAYLOAD_MAX_BYTES`, a tunable defaulted to 30000 — the published cap made executable, not a chosen headroom figure. Over budget, `--load` prints one `REPAIR:` line naming the four paths and writes no marker and no file content, so a session never receives a payload the harness would truncate mid-file; the check still exits 0. One side effect is named in the template: a session that answers mid-turn, runs `checkpoint.sh`, and closes with a wrap-up line has answered, but its final message has not, so the template says the final message is the report itself.
+The entry point holds the load path and the [checkpoint call](#the-checkpoint-call). Project constraints belong in `purpose.md`, the contract and routed docs. Status flags extra headings and oversized entry points. Keep every tool’s copy identical.
 
-The template also states its own boundary: an entry point is wiring, and the project's scope, constraints, and architecture live in `purpose.md` and `docs/`, which step 1 prints and step 3 opens anyway. The pull the other way is constant — the entry point is the file a human edits when a tool misbehaves — and what lands there is a second copy of `purpose.md` that no check reads and no groom pass touches, paid on every message by every tool that keeps the file resident. `status.sh` puts a `GROOM:` threshold on it for the same reason the other tiers have one: the boundary held only as prose until a script measured it. Step 1 prints the full contract, every session, for every model — there is no floor to opt up from and no list to keep current. The Kernel that opens `contract.md` keeps a job of its own: a priority-ordering device, the rules that matter most stated first, and the section update-propagation diffs against when a node's shared slots move. When a new tool arrives, put the same template in its filename and add it to the mirror set.
+The `PAYLOAD:` line measures the exact bytes of the proposed load. Above `PAYLOAD_MAX_BYTES` (30,000 by default, based on the measured tool-result cap), a `REPAIR:` line names the canonical sources to read in place of a partial payload. The [status reference](scripts/docs/status.md) covers the hook limit and per-node overrides. Use `status.sh --tail 25` for a longer history without repeating the file load.
 
 ### The session-start hook
 
@@ -482,7 +490,9 @@ The manifest's `hooks` field (`session-start` or `none`) records the choice, and
 
 ### Subagents and parallel sessions
 
-**Subagents.** When an orchestrator dispatches workers, workers read context like any session, running `status.sh --load`, which writes nothing, with flags left for the orchestrator to handle. They write a lesson when they have one: a learned rule through `learn.sh` or a memory fact through `memory.sh`, under the same admission rules as any session. A lesson is what a correction or a failed verification taught the worker, which only the worker has while its context is fresh. The orchestrator writes the session-log entry, one per integrated task, because the record a later session needs is the task's outcome and not each attempt at it. A permission alone produces no records, so an orchestrator that wants lessons asks for them in the report it validates. Experience records are memory facts, learned rules, and session-log entries. Workers never run `checkpoint.sh`, `verify.sh`, or `index.sh ensure`: the configured checks, review, completion, and the generated cache stay the orchestrator's, and it runs each check once on the integrated change. A worker runs focused tests for the code it changed directly and reports them. [`scripts/docs/worker-contract.md`](scripts/docs/worker-contract.md) is the interface this rests on: the bootstrap call, its output shape, the commands a worker may run, and which of these stay stable across versions. Workers in one checkout write the shared files directly, because every writer takes the node's lock (`log.sh`, `learn.sh`, `memory.sh`, `checkpoint.sh`). The record writers wait up to `DA_LOCK_WAIT_SECONDS` (default 10) for a held lock, so parallel workers take turns, and refuse only when the wait runs out.
+**Subagents.** Give each worker the goal, files, relevant topics and focused checks. Follow the [worker contract](scripts/docs/worker-contract.md) for a sample packet and command lists. The worker reuses delivered context, reads binding rules, discovers relevant sources and reports results, flags and any lessons with evidence. A worker can record a lesson through `learn.sh` or `memory.sh` while the evidence is fresh. The orchestrator owns document changes, the log, configured verification, checkpoint and index refresh. Check for existing records before saving a reported lesson.
+
+A shared checkout or linked node needs no merge steps. Its record writers serialize on locks and wait up to `DA_LOCK_WAIT_SECONDS` (default 10) before refusing. Use an isolated copy when workers need separate state.
 
 A worker whose checkout links `.agent` to the main checkout's node, as an orchestrator that links ignored paths into its worktrees places it, shares that node and counts as a worker in one checkout: the writers resolve the link and write the main node under its locks, and `absorb.sh` reports `shared` and merges nothing. The link must name the `.agent` of another checkout of the same Git repository. Any other symlinked `.agent` is refused. A shared node takes code-coupled writes at once, whatever the fate of the code they describe, so an orchestrator that shares the node limits its workers to experience records.
 
@@ -490,7 +500,7 @@ A session in a linked worktree whose `.agent` has no session log of its own, bec
 
 A worker in its own checkout, such as a git worktree with a copy of the node, writes that copy. The orchestrator runs `absorb.sh mark` in the worker's checkout at dispatch, then merges the copy back into the main node with `absorb.sh records --from <worker>` when each attempt ends, failed and discarded attempts included, and `absorb.sh docs --from <worker>` when the worker's code is integrated (`scripts/docs/absorb.md`). Experience records survive the attempt's fate, since a failed attempt's lesson is often the most valuable one. Code-coupled writes (docs, gotchas, routing, purpose, and rule files) follow the fate of the code they describe. `absorb.sh` applies a file only when the main node has not changed it since the worker's base, reports a conflict otherwise, and never deletes or retires anything: retirement stays an interactive-session or orchestrator act with a named enforcer.
 
-Grooming is the standing example of handing node writes to a worker. A session may hand its `GROOM:` flags to one worker whose write scope is the flagged files, so a session bootstrapped for a large task doesn't spend its own context on housekeeping. The scripts and the groom skill make the procedure mechanical enough that a small, cheap model handles it. The dispatching session re-runs `status.sh` afterward — the cleared flag is the artifact, not the worker's claim.
+Grooming is the standing example of handing node writes to a worker. A session may ask a worker to investigate its `GROOM:` flags and report proposed changes for the orchestrator to apply, so a session bootstrapped for a large task doesn't spend its own context on housekeeping. The scripts and the groom skill make the procedure mechanical enough that a small, cheap model handles it. The dispatching session re-runs `status.sh` afterward — the cleared flag is the artifact, not the worker's claim.
 
 `REPAIR:` flags are not delegable: repair is a conversation, not a job to hand off. An orchestrator may also dispatch a verifier armed with `.agent/rules/quality-bar.md`: it reads context plus the rubric, judges the result against it, and reports — writing nothing, since a verdict is not an experience record. `workflows/` and `agents/` directories hold role prompts and process definitions, and they never load by default. Directories the node's files don't reference (`others/`, `tmp/`) are outside the model: never loaded by the load order, never groomed, never negated by `track-shared`'s allowlist (`track-all`, which commits everything, is the exception). Installed skills sit outside the node altogether, at `.agents/skills/`.
 
@@ -547,7 +557,7 @@ Add structure only when the work needs it. Once any node exists, adding another 
 
 ### Solo vs. team
 
-For solo developers, each project's node is personal. For teams, each repo node picks a [tracking mode](#tracking-modes): `ignore-all` keeps the node personal, `track-shared` publishes purpose, rules, and docs as reviewable team knowledge while memory and logs stay private.
+For solo developers, each project's node is personal. For teams, each repo node picks a [tracking mode](#tracking-modes): `ignore-all` keeps the node personal, `track-shared` publishes purpose, rules, docs, and scripts as reviewable team knowledge while memory and logs stay private.
 
 ---
 
@@ -615,7 +625,7 @@ Thresholds are defaults at the top of the script:
 
 Projects tune them — and the probed-tools list — per node in `.agent/scripts/status.conf`, because an edit to the script itself is discarded by the next `node.sh update` while the conf survives it. The conf is plain `KEY=value`, parsed and never executed. A starter `status.conf` ships at init listing every key: the probed-tools line live, the thresholds commented at their shipped defaults. It ships because the scripts are executed rather than read, so a knob without its file on disk is a knob no one finds. `test.sh` pins the shown defaults to the script's own. Every threshold is a review trigger, not a cap — no write is ever refused for size — and each is set so a healthy node rarely sees a flag. The entry-shape trigger exists because entries hand-appended past `log.sh` escaped every check until V6.2, and every oversized one rides the printed tail into every session's context.
 
-The `LOAD:` line is the one always-printed measurement: the always-loaded set's word total with a per-file breakdown, plus the log tail the check just printed. It carries no threshold on purpose — a per-file limit that is never summed is not a limit, and three members of the set (`contract.md`, `purpose.md`, the routing table) have no per-file trigger at all. The line is what accumulates the provenance a threshold would need. There is no `--fix` scaffolding: placeholder scaffolds are phantom-compliance bait, and repair is a bootstrap-time conversation, not a sed job.
+The `LOAD:` line is the one always-printed measurement: the always-loaded set's word total with a per-file breakdown, plus the log tail the check just printed. It carries no threshold on purpose — a per-file limit that is never summed is not a limit, and two members of the set (`contract.md`, `purpose.md`) have no per-file trigger at all. The line is what accumulates the provenance a threshold would need. There is no `--fix` scaffolding: placeholder scaffolds are phantom-compliance bait, and repair is a bootstrap-time conversation, not a sed job.
 
 ---
 

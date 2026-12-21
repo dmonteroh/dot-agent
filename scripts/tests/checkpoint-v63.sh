@@ -24,7 +24,7 @@ mode=$(cat .agent/scripts/test-mode)
 case "$mode" in
   pass) printf 'TAP version 13\n1..1\nok 1 - fixture\n# tests 1\n' ;;
   zero) printf 'TAP version 13\n1..0\n# tests 0\n' ;;
-  fail) printf 'TAP version 13\n1..1\nnot ok 1 - fixture\n# tests 1\n'; exit 9 ;;
+  fail) printf 'TAP version 13\n1..1\nnot ok 1 - fixture\n# tests 1\n' ;;
   silent) printf 'all good\n' ;;
   mutate) printf 'changed\n' >>src/mutated.ts; printf 'TAP version 13\n1..1\nok 1 - fixture\n' ;;
 esac
@@ -42,12 +42,23 @@ checkpoint() {
 }
 
 printf 'const amount = 2\n' >"$project/src/client.ts"
+if bash "$project/.agent/scripts/log.sh" --tool test --area fixture --verify pass --summary 'Bare pass probe' "$project" >"$scratch/out" 2>"$scratch/err"; then
+  fail 'a direct write published an unverified pass'
+fi
 if checkpoint --verify pass; then fail 'caller-supplied pass was accepted'; fi
 [ "$(entries)" -eq 0 ] || fail 'unverified work was logged'
-checkpoint --checks test --session ck-1 || { cat "$scratch/err" >&2; fail 'verified checkpoint failed'; }
+checkpoint --checks test --session ck-1 --timings || { cat "$scratch/err" >&2; fail 'timed checkpoint failed'; }
+for phase in checkpoint.start checkpoint.review checkpoint.status verify.test.before verify.test.driver verify.test.after checkpoint.validate checkpoint.publish; do
+  grep -Eq "^TIMING: $phase [0-9]+[.,][0-9]+ s$" "$scratch/err" || fail "missing phase timing for $phase"
+done
+if grep -q '^TIMING:' "$scratch/out" "$log"; then fail 'timing escaped stderr'; fi
 [ "$(entries)" -eq 1 ] || fail 'first checkpoint did not append once'
 case "$(tail -n 1 "$log")" in *'(fixture). session: ck-1. verify: pass.') ;; *) fail 'checkpoint did not pass --session to the entry' ;; esac
+latest="$project/.agent/.state/checkpoint.last"
+receipt=$(sed -n 's/.* receipt=//p' "$scratch/out" | tail -1)
+grep -qF "$(printf 'run\treceipt\t%s\tpass\ttest\t0\t1' "$receipt")" "$latest" || fail 'checkpoint kept no evidence of the check it ran'
 checkpoint --checks test || fail 'identical retry failed'
+if grep -q '^TIMING:' "$scratch/err"; then fail 'timings were enabled by default'; fi
 [ "$(entries)" -eq 1 ] || fail 'identical retry duplicated the log'
 [ "$(wc -l <"$project/.agent/.state/check-count" | tr -d ' ')" -eq 1 ] || fail 'identical retry reran verification'
 
@@ -102,6 +113,7 @@ checkpoint --checks test --verification "$receipt" --verify fail || { cat "$scra
 [ "$(check_runs)" -eq "$runs" ] || fail 'a current receipt beside --checks ran the check again'
 [ "$(entries)" -eq "$((before + 1))" ] || fail 'a current receipt beside --checks wrote no entry'
 tail -1 "$log" | grep -q 'verify: fail' || fail 'a failed receipt beside --checks was not recorded as a failure'
+grep -qF "$(printf 'reused\treceipt\t%s\tfail\ttest\t0\t1' "$receipt")" "$latest" || fail 'checkpoint kept no evidence of the receipt it reused'
 
 # A stale receipt beside --checks runs the checks.
 printf 'const amount = 7\n' >"$project/src/client.ts"

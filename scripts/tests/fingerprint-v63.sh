@@ -59,6 +59,23 @@ write_node() {
   git -C "$wn_root" commit -qm initial
 }
 
+long_path="$tmp/$(printf '%0190d' 1)"
+mkdir "$long_path"
+first="$long_path/first file"
+second="$long_path/"$'two\nlines'
+printf 'one' >"$first"
+printf 'two' >"$second"
+paths=()
+for ((i=0; i<200; i++)); do paths+=("$first" "$second"); done
+hashes=$(da_hash_files "${paths[@]}")
+one=$(printf one | git hash-object --stdin)
+two=$(printf two | git hash-object --stdin)
+if printf '%s\n' "$hashes" | awk -v one="$one" -v two="$two" '$0 != (NR%2 ? one : two) {bad=1} END{exit bad || NR!=400}'; then
+  ok 'long argument lists preserve file boundaries, order and duplicates'
+else
+  bad 'long argument lists lost a file boundary, order or duplicate'
+fi
+
 for mode in ignore-all track-shared; do
   root="$tmp/$mode"
   write_node "$root" "$mode"

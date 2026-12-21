@@ -2,6 +2,16 @@
 
 # Shared runtime primitives.  Sourcing this file deliberately installs no traps.
 
+da_timed() {
+  local enabled=$1 TIMEFORMAT="TIMING: $2 %3R s"
+  shift 2
+  if [ "$enabled" = 1 ]; then
+    time "$@"
+  else
+    "$@"
+  fi
+}
+
 # da_refuse WHAT NEXT_STEP [STATUS]: the message a script ends on when it
 # declines. One line with the next step last, because callers pipe helpers
 # through tail, head, and grep, and a second line can be cut from its first.
@@ -25,6 +35,47 @@ da__git_common_dir() {
     && CDPATH='' cd -- "$da_gc" 2>/dev/null && pwd -P)
 }
 
+# The header contracts of the two files a track-shared node keeps out of Git.
+da_log_header() {
+  cat <<'EOF'
+# Session log
+<!-- One entry per turn that changed files, newest last. Format: - [YYYY-MM-DD] (tool) <task, area, outcome — ≤25 words>. verify: pass|fail|n/a. The summary text never contains `verify:`; log.sh stamps the tag from --verify and rejects a summary that carries one. Append the model to the tool tag when the harness states one — (claude/sonnet). Never guess it. The verify tag records the observed check outcome. Name pre-existing failures in the summary without changing a failed check into a pass. No file lists, SHAs, test counts, reviewer verdicts, or narrative. Preferred writer: .agent/scripts/log.sh, which stamps the date and enforces the ceiling. With log.conf's LOG_INCLUDE_BRANCH=true it also stamps `branch: <name>.` before verify, read from git, and `log.sh --session <id>` stamps `session: <id>.` after it. -->
+EOF
+}
+
+da_memory_header() {
+  cat <<'EOF'
+# Memory
+<!-- Index only, one line per fact file, newest last. Reorder by relevance only when grooming. Format: - [Title](memory/slug.md) — hook. No prose, no facts inline: a fact that lives only as a line here and not as its own file under memory/ is not recorded. Delete the line when its file is deleted. Preferred writer: .agent/scripts/memory.sh new (scaffolds the fact file and its index line together). This contract covers memory/ too, so fact files carry no header of their own. Each holds one durable fact under date, scope, and type frontmatter. Keep a fact only if work in this node changes when it is true: one carried in from another repo or a migration earns its place again or is dropped. Before writing, search purpose, rules, routed docs, source, and existing facts. If one already states it, update that source or its routing, write no fact, and say which source states it. A defect fixed in the harness or a tool creates no compensating fact. Two halves that would be superseded at different times are two files. Supersede in place with .agent/scripts/memory.sh supersede --slug <slug> --fact "…", which rewrites the fact, restamps the date, and keeps the filename. No dated narratives, no command output, no history. As small as the fact allows. Stable knowledge about how the system works goes to docs/ without a pointer fact; architecture.md already routes it. type: reference points outward at a URL, dashboard, ticket, or spec the node does not own: checked for reachability, not superseded like a fact. -->
+EOF
+}
+
+# da_private_unmade NODE FILE: succeeds when FILE, memory.md or session-log.md,
+# is absent from the .agent directory NODE because this clone has not written
+# it yet. Git never carries either file under track-shared. A missing index
+# beside existing facts is damage, and so is a missing file in any other mode.
+da_private_unmade() {
+  [ "$#" -eq 2 ] || { echo "runtime.sh: da_private_unmade needs a node and a file name" >&2; return 2; }
+  [ ! -e "$1/$2" ] && [ ! -L "$1/$2" ] || return 1
+  grep -m1 '^  mode:' "$1/purpose.md" 2>/dev/null | grep -Eq '^  mode:[[:space:]]*track-shared([[:space:]]|$)' || return 1
+  [ "$2" != memory.md ] || ! ls "$1"/memory/*.md >/dev/null 2>&1
+}
+
+# da_make_private NODE FILE: writes that file with its header when it is
+# unmade, and succeeds when another call has just written it. A link appears
+# whole and never replaces a file, so no caller can lose another's first line.
+da_make_private() {
+  da_private_unmade "$@" || { [ "$#" -eq 2 ] && [ -f "$1/$2" ]; return; }
+  da_mp_temp="$1/.$2.new.$$"
+  case "$2" in
+  memory.md) da_memory_header >"$da_mp_temp" ;;
+  session-log.md) da_log_header >"$da_mp_temp" ;;
+  *) return 2 ;;
+  esac && { ln "$da_mp_temp" "$1/$2" 2>/dev/null || mv -n "$da_mp_temp" "$1/$2" 2>/dev/null; }
+  rm -f "$da_mp_temp"
+  [ -f "$1/$2" ]
+}
+
 # da_node_home ROOT: the physical checkout whose .agent holds ROOT's session
 # log, memory, and state. That is ROOT, except in a linked worktree whose
 # .agent has no session log of its own: Git checks out only a node's tracked
@@ -42,7 +93,8 @@ da_node_home() {
   da_nh_common=$(da__git_common_dir "$da_nh_root") || da_nh_common=""
   da_nh_main=${da_nh_common%/.git}
   if [ "$da_nh_top" = "$da_nh_root" ] && [ "${da_nh_common##*/}" = .git ] && [ "$da_nh_main" != "$da_nh_root" ] \
-    && [ ! -L "$da_nh_main/.agent" ] && [ -f "$da_nh_main/.agent/purpose.md" ] && [ -f "$da_nh_main/.agent/session-log.md" ]; then
+    && [ ! -L "$da_nh_main/.agent" ] && [ -f "$da_nh_main/.agent/purpose.md" ] \
+    && { [ -f "$da_nh_main/.agent/session-log.md" ] || da_private_unmade "$da_nh_main/.agent" session-log.md; }; then
     printf '%s\n' "$da_nh_main"
     return 0
   fi
@@ -135,7 +187,9 @@ da_state_dir() {
       return 2
     }
   else
-    (umask 077; set -C; printf '*\n' >"$da_sd_ignore") 2>/dev/null || {
+    # Renamed into place whole, so a call racing this one never reads it empty.
+    (umask 077; printf '*\n' >"$da_sd_ignore.$$" && mv -f "$da_sd_ignore.$$" "$da_sd_ignore") 2>/dev/null || {
+      rm -f "$da_sd_ignore.$$"
       echo "runtime.sh: cannot write self-ignore file: $da_sd_ignore. Inspect that path, then run this call again" >&2
       return 2
     }
@@ -169,13 +223,22 @@ da__line() {
   done
 }
 
-# Keep consecutive regular files in discovery order. Each hash belongs to the
-# path at the same position, including when xargs splits a long argument list.
+# Bound direct argv size. xargs can split longer lists without losing path order.
+da_hash_files() {
+  [ "$#" -gt 0 ] || return 0
+  local LC_ALL=C IFS=' '
+  local paths="$*"
+  if [ "${#paths}" -lt 65536 ]; then
+    git hash-object --no-filters -- "$@"
+  else
+    (set -o pipefail; printf '%s\0' "$@" | xargs -0 git hash-object --no-filters --)
+  fi
+}
+
 da__flush_files() {
   local hashes hash rel mode i=0
   [ "${#files[@]}" -gt 0 ] || return 0
-  hashes=$(set -o pipefail
-    printf '%s\0' "${files[@]}" | xargs -0 git hash-object --no-filters --) || return 1
+  hashes=$(da_hash_files "${files[@]}") || return 1
   while IFS= read -r hash; do
     [ "$i" -lt "${#files[@]}" ] && [ -n "$hash" ] || return 1
     rel=${files[$i]#"$root"/}
@@ -217,7 +280,7 @@ da__hash_paths() {
       files+=("$root/$rel")
       if [ -x "$root/$rel" ]; then modes+=(1); else modes+=(0); fi
       # Bound memory and the wait between classifying a file and opening it.
-      if [ "${#files[@]}" -ge 128 ]; then da__flush_files || return 1; fi
+      if [ "${#files[@]}" -ge 256 ]; then da__flush_files || return 1; fi
       continue
     fi
     da__flush_files || return 1
@@ -283,7 +346,7 @@ da_fingerprint() {
           *) echo "runtime.sh: unresolved index stage for: $da_fp_path" >&2; da_fp_rc=1; break ;;
         esac
         da__excluded_path "$da_fp_root" "$da_fp_path" && continue
-        printf 'I\0%s\0%s\0' "$da_fp_meta" "$da_fp_path" >>"$da_fp_tmp"
+        printf 'I\0%s\0%s\0' "$da_fp_meta" "$da_fp_path" || { da_fp_rc=1; break; }
         case "$da_fp_meta" in
           160000\ *)
             da_fp_sub_probe=$da_fp_path
@@ -301,7 +364,7 @@ da_fingerprint() {
             if [ "$da_fp_sub_symlink" -eq 1 ]; then
               # da__hash_paths records the exact link boundary later.  This
               # marker makes explicit that no repository beyond it was read.
-              printf 'SL\0%s\0' "$da_fp_path" >>"$da_fp_tmp"
+              printf 'SL\0%s\0' "$da_fp_path" || { da_fp_rc=1; break; }
             elif [ -d "$da_fp_root/$da_fp_path" ]; then
               da_fp_sub_root=$(da_root "$da_fp_root/$da_fp_path") || { da_fp_rc=1; break; }
               da_fp_sub_top=$(git -C "$da_fp_sub_root" rev-parse --show-toplevel 2>/dev/null || :)
@@ -313,7 +376,7 @@ da_fingerprint() {
                   trap - EXIT HUP INT TERM
                   da_fingerprint "$da_fp_sub_root" ${da_fp_lines:+"$da_fp_lines.sub"}
                 ) || { da_fp_rc=1; break; }
-                printf 'SR\0%s\0%s\0' "$da_fp_path" "$da_fp_sub_digest" >>"$da_fp_tmp"
+                printf 'SR\0%s\0%s\0' "$da_fp_path" "$da_fp_sub_digest" || { da_fp_rc=1; break; }
                 if [ -n "$da_fp_lines" ]; then
                   da__line "$da_fp_path" submodule "$(cat "$da_fp_lines.sub")"
                   printf '%s\n' "$REPLY" >>"$da_fp_lines" || { da_fp_rc=1; break; }
@@ -330,7 +393,7 @@ da_fingerprint() {
                   da_fp_rc=1
                   break
                 else
-                  printf 'SU\0%s\0' "$da_fp_path" >>"$da_fp_tmp"
+                  printf 'SU\0%s\0' "$da_fp_path" || { da_fp_rc=1; break; }
                 fi
               else
                 echo "runtime.sh: unsupported submodule boundary: $da_fp_path" >&2
@@ -338,11 +401,11 @@ da_fingerprint() {
                 break
               fi
             else
-              printf 'SU\0%s\0' "$da_fp_path" >>"$da_fp_tmp"
+              printf 'SU\0%s\0' "$da_fp_path" || { da_fp_rc=1; break; }
             fi
             ;;
         esac
-      done <"$da_fp_list"
+      done <"$da_fp_list" >>"$da_fp_tmp" || da_fp_rc=1
     fi
     if [ "$da_fp_rc" -eq 0 ]; then
       git -C "$da_fp_root" ls-files -co --exclude-standard -z >"$da_fp_list" || da_fp_rc=1
@@ -466,6 +529,24 @@ da_lock() {
   return 1
 }
 
+# da_keep_replaced NODE KIND FILE: copy a record into the node's archive before
+# a writer replaces or removes it, and print the copy's path from the project
+# root. Git does not track every node, so this copy can be the only one left.
+# The name carries the content version, so a retried call adds no second copy.
+da_keep_replaced() {
+  [ "$#" -eq 3 ] || { echo "runtime.sh: da_keep_replaced needs three arguments" >&2; return 2; }
+  da_kr_dir="$1/archive/replaced/$2"
+  da_kr_version=$(git hash-object --no-filters -- "$3") || return 1
+  da_kr_name=${3##*/}
+  da_kr_name="${da_kr_name%.md}.${da_kr_version:0:12}.md"
+  mkdir -p "$da_kr_dir" || return 1
+  if ! cp "$3" "$da_kr_dir/.$da_kr_name.$$" || ! mv -f "$da_kr_dir/.$da_kr_name.$$" "$da_kr_dir/$da_kr_name"; then
+    rm -f "$da_kr_dir/.$da_kr_name.$$"
+    return 1
+  fi
+  printf '.agent/archive/replaced/%s/%s\n' "$2" "$da_kr_name"
+}
+
 # da_lock, retried while a live writer holds the lock, for at most
 # DA_LOCK_WAIT_SECONDS (default 10, a chosen default: a record writer holds its
 # lock for one append or one file write, so parallel workers clear in well
@@ -514,6 +595,34 @@ da_unlock() {
   }
 }
 
+# da_stem_awk prints an awk function, stem(word), that drops common English endings
+# from a lowercase plain word, so "backups" finds "backup" and "retries" finds
+# "retry". A word holding a digit or punctuation is an identifier, returned as
+# it is. memory.sh lookup and docs.sh route both match words through it.
+da_stem_awk() {
+  # A here-document needs a writable temporary folder, which a read-only
+  # sandbox lacks, and topic search must work there.
+  printf '%s\n' '
+  function stem(w,   b) {
+    if (w !~ /^[a-z]+$/ || length(w) < 4) return w
+    if (w ~ /ies$/ && length(w) > 4) w = substr(w, 1, length(w) - 3) "y"
+    else if (w ~ /s$/ && w !~ /(ss|us|is)$/) w = substr(w, 1, length(w) - 1)
+    if (w ~ /ied$/ && length(w) > 4) return substr(w, 1, length(w) - 3) "y"
+    b = ""
+    if (w ~ /ing$/) b = substr(w, 1, length(w) - 3)
+    else if (w ~ /ed$/) b = substr(w, 1, length(w) - 2)
+    # "noted" comes from "note", so a short remnant gets its e back. Without
+    # it, "notes" would find every "not".
+    if (b ~ /^[^aeiou][aeiouy][^aeiouwxy]$/) return b "e"
+    if (length(b) >= 3 && b ~ /[aeiouy]/) {
+      w = b
+      if (length(w) > 3 && w ~ /(bb|dd|ff|gg|mm|nn|pp|rr|tt)$/) w = substr(w, 1, length(w) - 1)
+    }
+    if (length(w) > 4 && w ~ /e$/) w = substr(w, 1, length(w) - 1)
+    return w
+  }'
+}
+
 # da_doc_citations DOC: what a doc cites, one per line as its author spelled
 # it: every Markdown link target, then every backticked span. HTML comments
 # are skipped and fenced code is read. A link target loses its title and
@@ -547,4 +656,132 @@ da_doc_citations() {
       for (i = 1; i <= spans; i++) print span[i]
     }
   ' "$1"
+}
+
+# da_query_awk prints the awk functions topic search shares. parse_query reads
+# QUERY from the environment into term[1..n], without filler and repeats.
+# matches(i, text) says whether lowercase text holds term i.
+da_query_awk() {
+  da_stem_awk
+  printf '%s\n' '
+  function parse_query(   filler, raw, words, i, t, seen) {
+    filler = " a an the and or how what when why where which who do does did we i you my our is it to on of in for from at can could would should please not get me ok okay thanks now "
+    words = split(ENVIRON["QUERY"], raw, /[[:space:]]+/)
+    for (i = 1; i <= words; i++) {
+      t = raw[i]
+      sub(/^[("\047`[]+/, "", t)
+      sub(/[])"\047`?!,;:.]+$/, "", t)
+      if (t != "GET" && index(filler, " " tolower(t) " ")) continue
+      t = tolower(t)
+      sub(/^[.]agent\//, "", t)
+      if (!length(t) || seen[t]++) continue
+      term[++n] = t
+      if (length(t) <= 2 && t ~ /^[a-z0-9]+$/)
+        boundary[n] = "(^|[^a-z0-9_])" t "([^a-z0-9_]|$)"
+      if (length(t) > 3 && t ~ /^[a-z]+$/) {
+        base[n] = stem(t)
+        ending[n] = base[n]
+        if (sub(/y$/, "", base[n])) ending[n] = base[n] "(y|ys|ies|ied|ying)"
+        else if (sub(/e$/, "", base[n])) ending[n] = base[n] "(e|es|ed|ing)"
+        else ending[n] = ending[n] "(e|s|es|ed|ing)?"
+        ending[n] = "(^|[^a-z0-9_])" ending[n] "([^a-z0-9_]|$)"
+      }
+    }
+  }
+  function matches(i, text) {
+    if (!index(text, term[i])) return base[i] != "" && index(text, base[i]) && text ~ ending[i]
+    return !boundary[i] || text ~ boundary[i]
+  }'
+}
+
+# da_project_docs ROOT QUERY: the sections of the project's own Markdown that
+# answer QUERY best, as up to three "<path><TAB><line><TAB><heading>" lines and
+# then "<TAB><count>" for the matches left out. It reads the tracked files of
+# the checkout at ROOT, and prints nothing outside a Git work tree. Hidden,
+# archive and vendored folders, changelogs and agent entry points are left out:
+# they hold other people's, replaced or already loaded text. A section counts
+# when it holds half of the query's words, and two of them if there are two.
+# Three and one half are chosen defaults.
+da_project_docs() {
+  [ "$#" -eq 2 ] || { echo "runtime.sh: da_project_docs needs a root and a query" >&2; return 2; }
+  local root lib needle
+  local -a needles=()
+  root=$(da_root "$1") || return 2
+  lib=$(da_query_awk)
+  while IFS= read -r needle; do
+    needles+=(-e "$needle")
+  done < <(QUERY="$2" awk "$lib"'BEGIN { parse_query(); for (i = 1; i <= n; i++) print (base[i] == "" ? term[i] : base[i]) }')
+  [ "${#needles[@]}" -gt 0 ] || return 0
+  # Git finds the candidate files, so only those are read line by line.
+  git -C "$root" -c core.quotepath=false -c grep.fallbackToNoIndex=false grep --no-color --no-full-name --no-recurse-submodules \
+    -lIiF "${needles[@]}" -- '*.md' 2>/dev/null | QUERY="$2" DA_ROOT="$root" awk "$lib"'
+    function note(text, weight,   i) {
+      text = tolower(text)
+      together = 0
+      for (i = 1; i <= n; i++) if (matches(i, text)) { together++; if (held[i] < weight) held[i] = weight }
+      if (together > peak) peak = together
+    }
+    function close_section(   i, hits, score) {
+      for (i = 1; i <= n; i++) {
+        if (whole[i] > held[i]) held[i] = whole[i]
+        if (held[i]) { hits++; score += held[i] }
+        held[i] = 0
+      }
+      line_peak = peak
+      peak = 0
+      if (hits * 2 < n || (n > 1 && hits < 2)) return
+      score += hits * 3 * n + line_peak * 2
+      if (score > best) { best = score; at = start; label = heading }
+    }
+    BEGIN { parse_query() }
+    /^"/ || seen[$0]++ { next }
+    {
+      low = tolower($0)
+      if (low ~ /(^|\/)([.][^\/]*|archive|archives|node_modules|vendor|third_party)\//) next
+      if (low ~ /(^|\/)(claude|agents|gemini|changelog|changes|history)[.]md$/) next
+      file = $0
+      path = ENVIRON["DA_ROOT"] "/" file
+      best = row = 0
+      start = 1
+      heading = label = fence = ""
+      for (i = 1; i <= n; i++) whole[i] = held[i] = 0
+      note(file, 3)
+      for (i = 1; i <= n; i++) { whole[i] = held[i]; held[i] = 0 }
+      peak = 0
+      while ((getline line < path) > 0) {
+        row++
+        if (fence == "" && line ~ /^#+ /) {
+          close_section()
+          start = row
+          heading = line
+          sub(/^#+ +/, "", heading)
+          gsub(/[[:cntrl:]]/, " ", heading)
+          note(line, 3)
+          if (line ~ /^# /) for (i = 1; i <= n; i++) if (held[i]) whole[i] = 3
+          continue
+        }
+        if (match(line, /^ *(```+|~~~+)/)) {
+          mark = substr(line, 1, RLENGTH)
+          sub(/^ */, "", mark)
+          if (fence == "") fence = mark
+          else if (index(mark, fence) == 1) fence = ""
+        }
+        note(line, 1)
+      }
+      close(path)
+      close_section()
+      if (!best) next
+      found++
+      for (k = 3; k >= 1 && best > top[k]; k--) {
+        top[k + 1] = top[k]
+        text[k + 1] = text[k]
+      }
+      top[k + 1] = best
+      text[k + 1] = file "\t" at "\t" substr(label, 1, 160)
+    }
+    END {
+      for (k = 1; k <= 3 && k <= found; k++) print text[k]
+      if (found > 3) print "\t" found - 3
+    }
+  '
 }

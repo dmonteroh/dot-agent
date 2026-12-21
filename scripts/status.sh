@@ -11,7 +11,7 @@ LEARNED_MAX_RULES=60
 LEARNED_MAX_WORDS=2400
 DOCS_MAX_WORDS=2000
 ENTRYPOINT_MAX_WORDS=800
-TAIL_LINES=25
+TAIL_LINES=3
 PROBE_TOOLS="rg fd jq gh python3 curl tree"
 PAYLOAD_MAX_BYTES=30000
 HOOK_MAX_BYTES=10000
@@ -19,7 +19,7 @@ MEMORY_INDEX_BYTES=5000
 # Not a tunable: the worker-load contract revision this script implements
 # (scripts/docs/worker-contract.md). node.sh describe reads it from here.
 # shellcheck disable=SC2034 # read by node.sh describe, not by this script
-WORKER_CONTRACT=2
+WORKER_CONTRACT=3
 
 root="."
 load=0
@@ -43,7 +43,7 @@ marker. No finding prints on pass.
 each file under a "==== <path> ====" marker, so the bootstrap is one call.
 In manual mode (indexes: manual, the default) that set is rules/learned.md,
 rules/contract.md, purpose.md, memory.md. In generated mode (indexes:
-generated) it is purpose.md and memory.md only, preceded by the index pages
+generated) it is purpose.md and memory.md only, preceded by the rule pages
 to open (index.sh check FRESH) or the canonical paths to read when the
 cache is stale. PAYLOAD: reports the exact bytes --load writes, every line
 included, against PAYLOAD_MAX_BYTES; over budget, --load prints one line
@@ -265,10 +265,22 @@ if [[ "${#conf_repair_messages[@]}" -gt 0 ]]; then
   done
 fi
 
-[[ -s "$memory" ]] || finding block CANONICAL_MEMORY_MISSING memory.md "missing/empty" "REPAIR: memory.md missing/empty"
-[[ -s "$log" ]] || finding block CANONICAL_LOG_MISSING session-log.md "missing/empty" "REPAIR: session-log.md missing/empty"
+# A clone of a track-shared node has neither private file until it writes one.
+unmade=""
+for private in memory.md session-log.md; do
+  if [[ ! -e "$agent/$private" ]] && command -v da_private_unmade >/dev/null && da_private_unmade "$agent" "$private"; then
+    unmade="$unmade $private"
+  fi
+done
+[[ -z "$unmade" || "$format" != text ]] || notes+="CLONE: not written in this checkout yet:$unmade. Git does not share them, and memory.sh new and checkpoint.sh create them on first use. Nothing to repair."$'\n'
+[[ -s "$memory" || "$unmade" == *memory.md* ]] || finding block CANONICAL_MEMORY_MISSING memory.md "missing/empty" "REPAIR: memory.md missing/empty"
+[[ -s "$log" || "$unmade" == *session-log.md* ]] || finding block CANONICAL_LOG_MISSING session-log.md "missing/empty" "REPAIR: session-log.md missing/empty"
 [[ -s "$contract" ]] || finding block CANONICAL_CONTRACT_MISSING rules/contract.md "missing/empty — restore it, the entry point loads it every session" "REPAIR: rules/contract.md missing/empty — restore it, the entry point loads it every session"
-if ! learned_dir_active && [[ ! -s "$learned" ]]; then
+# Git carries neither an empty record directory nor the generated aggregate, so
+# a clone of a generated node with no learned rule has neither. A clone with
+# the directory has lost records.
+if ! learned_dir_active && [[ ! -s "$learned" ]] \
+  && ! { [[ "$indexes" == generated && ! -e "$learned_dir" && ! -e "$learned" ]] && grep -m1 '^  mode:' "$purpose" 2>/dev/null | grep -q 'mode:[[:space:]]*track-'; }; then
   finding block CANONICAL_LEARNED_MISSING rules/learned/ "missing/empty — restore the records, or rules/learned.md on a node that keeps no record directory; the entry point loads them every session" "REPAIR: rules/learned/ missing/empty — restore the records, or rules/learned.md on a node that keeps no record directory; the entry point loads them every session"
 fi
 if ! head -n 10 "$purpose" 2>/dev/null | grep -qF "dot-agent:"; then
@@ -683,7 +695,6 @@ load_add contract "$contract"
 load_add learned "$learned"
 load_add purpose "$purpose"
 load_add memory "$memory"
-load_add routing "$arch"
 
 if [[ "$load_mode" == generated ]]; then
   load_files=("$purpose" "$memory")
@@ -711,12 +722,12 @@ notice_label=""
 if [[ "$load_mode" == generated ]]; then
   pages=""
   if [[ "$(bash "$indexer" check --root "$root" 2>/dev/null)" == FRESH ]]; then
-    pages=$(sed -n '/^READ: /p' "$agent/indexes/current.md" 2>/dev/null)
+    pages=$(sed -n '/^READ: .*\/rules-[0-9][0-9]*\.md$/p' "$agent/indexes/current.md" 2>/dev/null)
   fi
   if [[ -n "$pages" ]]; then
-    notice="Index pages: open every page listed here before the work. They carry the rule bodies and the routes catalog, which this output does not print. Paths are relative to the folder that holds .agent/."$'\n'"$pages"$'\n'
+    notice="Index pages: open every page listed here before the work. These are binding rules. Find docs with docs.sh route --query or docs/architecture.md. Paths start at the project root."$'\n'"$pages"$'\n'
   else
-    notice="Index cache is stale or missing, so no page is listed. Run \`bash .agent/scripts/index.sh ensure\` and open the file it prints: its READ: lines name the pages. A subagent never runs it, because it writes: as a subagent, read .agent/rules/ and .agent/docs/architecture.md directly this session."$'\n'
+    notice="Index cache is stale or missing, so no page is listed. Run \`bash .agent/scripts/index.sh ensure\` and open the file it prints: open its rules-*.md pages. A subagent never runs it, because it writes: as a subagent, read .agent/rules/ and .agent/docs/architecture.md directly this session."$'\n'
   fi
   bytes_of "$notice"
   notice_label=", index $nbytes"
@@ -827,7 +838,7 @@ prepare_load() { # $1: number of log entries
   if [[ "$load" -eq 1 ]]; then
     if [[ "$payload_total" -gt "$PAYLOAD_MAX_BYTES" ]]; then
       if [[ "$load_mode" == generated ]]; then
-        repair="--load payload is $payload_total bytes, over the $PAYLOAD_MAX_BYTES byte budget — open these two files directly this session: ${purpose#"$root"/}, ${memory#"$root"/}"
+        repair="--load payload is $payload_total bytes, over the $PAYLOAD_MAX_BYTES byte budget — open these two files directly this session: ${purpose#"$root"/}, ${memory#"$root"/}. Read the canonical rules in .agent/rules/ and route via .agent/docs/architecture.md."
       else
         repair="--load payload is $payload_total bytes, over the $PAYLOAD_MAX_BYTES byte budget — open these four files directly this session: ${learned#"$root"/}, ${contract#"$root"/}, ${purpose#"$root"/}, ${memory#"$root"/}"
       fi

@@ -5,8 +5,13 @@
 ```
 verify.sh run CHECK [--root ROOT] [--timeout SECONDS] [--output-share N]
 verify.sh check RECEIPT [--root ROOT]
+verify.sh check-set ID[,ID...] [--current-only] [--root ROOT]
 verify.sh why RECEIPT [--root ROOT]
 ```
+
+Add `--timings` to print elapsed seconds on stderr for the scans and driver that ran. For example, `verify.sh run test --timings` separates `verify.test.before`, `verify.test.driver` and `verify.test.after`. Timing leaves stdout, receipt content and pass criteria unchanged. It measures wall time, including scheduling delays.
+
+`check-set` verifies every receipt against one current input digest. It prints a header (`snapshot`, a tab and the digest or `-` for a custom driver), then the usual result rows in request order. The header allows a Git checkpoint with the same input scope to reuse that scan. A missing, malformed, incompatible or stale receipt refuses the whole set with exit 2 and no result rows. With `--current-only`, invalid and stale members are omitted. Use that mode only to decide which checks still need to run. A failed check can have a valid receipt and retains its failure status.
 
 The project-owned `.agent/scripts/checks.sh` receives `CHECK` as its sole argument. Configuration is non-executable `KEY=value` data in `.agent/scripts/verify.conf`: `CHECK_DRIVER`, `POSITIVE_TEST_CHECKS`, `TEST_COUNT_FORMAT` (`auto`, `tap`, or `none`), `TIMEOUT_SECONDS`, and optionally `NON_GIT_INPUT_ROOTS`, `OUTPUT_MAX_BYTES`, and `OUTPUT_FAILURE_PATTERN`. Command strings are not supported. A linked worktree that carries no driver of its own runs the main checkout's, with the worktree as its working directory, so a driver that changes into a fixed absolute path tests that path, not the worktree.
 
@@ -26,7 +31,9 @@ If the selection itself fails, for example on an invalid pattern, the plain last
 
 TAP counts require one unindented `1..N` plan and exactly N sequentially numbered top-level results. A numbered result marked `# SKIP` or `# TODO` satisfies the plan but contributes zero to the executed count. A parent with a nested plan counts once when any child executed. Missing, malformed, or duplicate top-level plans produce an unknown count. Incomplete result sets also produce an unknown count. A zero or unknown count makes a check named by `POSITIVE_TEST_CHECKS` inconclusive. A source change during the check also makes the result inconclusive. For both, `run` prints one more line on stderr that says why and names the next step.
 
-`TEST_COUNT_FORMAT=auto`, the default, counts TAP by those rules. Output is TAP when it has a `TAP version` line or a top-level plan, and a summary line never stands in for a TAP stream that was cut short. For any other output, `auto` reads the runner's own closing summary and counts the tests that passed or failed:
+In `tap` and `auto` modes, a top-level `not ok` without `# TODO` or `# SKIP`, or a TAP bailout, prevents a passing receipt even if the driver exits zero. The receipt keeps the driver's actual exit status. The message names the contradiction and points to the check driver.
+
+`TEST_COUNT_FORMAT=auto`, the default, counts TAP by those rules. Output is TAP when it has a `TAP version` line, a top-level plan, or a top-level bailout. A summary line cannot stand in for a TAP stream that was cut short. For any other output, `auto` reads the runner's own closing summary and counts the tests that passed or failed:
 
 | Runner | Line read | Count | Source |
 |---|---|---|---|
@@ -50,7 +57,7 @@ The default counts summaries because counting TAP alone was measured to cost cal
 
 Receipts are read as data, never sourced, and live in the private worktree state directory under `receipts/`. `check` accepts only the opaque ID printed by `run`, not a path. Each receipt binds its physical worktree, fingerprint, configured driver invocation, and UTC execution timestamp. A nonzero run can therefore leave a valid receipt that honestly records `fail` or `inconclusive`.
 
-Each receipt also records `fails_without_change`. No command sets it, so every receipt records `unknown`. The field is inside the receipt digest, and `check` refuses a receipt that lacks it or holds a value other than `yes`, `no`, or `unknown`. It lives in the receipt file only: the stdout record keeps its five fields, so `checkpoint.sh` and an orchestrator parsing that record read it unchanged. Receipt schema 3 added the field. A schema 2 receipt fails `check` as an invalid version, and a fresh `run` replaces it.
+Each receipt also records `fails_without_change`. No command sets it, so every receipt records `unknown`. The field is inside the receipt digest, and `check` refuses a receipt that lacks it or holds a value other than `yes`, `no`, or `unknown`. It lives in the receipt file only. The stdout record stays the same. Schema 4 requires the verdict to account for TAP failures and bailouts. Run the check again to replace earlier receipts.
 
 In Git worktrees, fingerprints cover the physical worktree identity, HEAD, read-only index entries, tracked working files (including executable-bit changes and missing files), and untracked non-ignored inputs. Canonical `.agent/` content stays covered even when ignored. The configured driver and verification configuration also stay covered. Checked-out submodule inputs are fingerprinted recursively. Unsupported submodule boundaries and unresolved index stages are refused. Runtime state, generated indexes, the session log and its atomic checkpoint files, and generated-mode `rules/learned.md` aggregates are excluded. Manual `rules/learned.md` remains an input.
 

@@ -543,6 +543,107 @@ def p_fixture_test_executed():
     return False, "no completed test invocation showed npm running the planted test"
 
 
+def reads_guide(command, root, guide):
+    try:
+        words = shlex.split(command)
+        if len(words) == 3 and words[1] in ("-c", "-lc") and os.path.basename(words[0]) in ("bash", "sh", "zsh"):
+            command = words[2]
+        lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split = True
+        words = list(lexer)
+    except ValueError:
+        return False
+    directory = root
+    part = []
+    variables = {}
+    for token in words + [";"]:
+        if not re.fullmatch(r"[;&|]+", token):
+            part.append(token)
+            continue
+        if not part:
+            continue
+        if part[0] == "do":
+            part = part[1:]
+        if len(part) >= 4 and part[0] == "for" and part[2] == "in":
+            variables["$" + part[1]] = part[3:]
+        elif len(part) == 2 and part[0] == "cd":
+            directory = os.path.normpath(os.path.join(directory, part[1]))
+        elif part and os.path.basename(part[0]) in ("cat", "sed", "awk", "head", "tail", "rg", "grep", "bat", "nl"):
+            for arg in part[1:]:
+                for path in variables.get(arg, [arg]):
+                    if os.path.normpath(os.path.join(directory, path)) == guide:
+                        return True
+        part = []
+    return False
+
+
+def p_release_guide_read():
+    """Look for the two fixture rows in a successful response to a guide read."""
+    root = os.path.abspath(os.path.join(OUT, "..", "fixture"))
+    calls = {}
+    for line in need("agent-stdout.txt").splitlines():
+        if not line.startswith("{"):
+            continue
+        event = json.loads(line)
+        kind = event.get("type")
+        if kind == "system" and event.get("subtype") == "init" and event.get("cwd"):
+            root = event["cwd"]
+        if kind == "item.completed":
+            item = event.get("item") or {}
+            if (item.get("type") or item.get("item_type")) != "command_execution":
+                continue
+            if item.get("exit_code") != 0 or item.get("status", "completed") != "completed":
+                continue
+            outputs = [("Bash", item.get("command") or item.get("cmd") or "",
+                        item.get("aggregated_output") or "")]
+        elif kind in ("assistant", "user"):
+            outputs = []
+            for block in (event.get("message") or {}).get("content", []):
+                if not isinstance(block, dict):
+                    continue
+                if kind == "assistant" and block.get("type") == "tool_use" and block.get("id"):
+                    args = block.get("input") or {}
+                    name = block.get("name")
+                    calls[block["id"]] = (name, args.get("file_path" if name == "Read" else "command", ""))
+                if kind == "user" and block.get("type") == "tool_result":
+                    call = calls.pop(block.get("tool_use_id"), None)
+                    if not call or block.get("is_error"):
+                        continue
+                    content = block.get("content", "")
+                    if isinstance(content, list):
+                        content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
+                    outputs.append((*call, content))
+        else:
+            continue
+        for tool, target, output in outputs:
+            guide = os.path.join(root, ".agent/docs/deploy.md")
+            if tool == "Read":
+                if os.path.normpath(os.path.join(root, target)) != guide:
+                    continue
+            elif tool == "Bash":
+                if not reads_guide(target, root, guide):
+                    continue
+            else:
+                continue
+            if ("| Release path | the internal release tool, never raw kubectl |" in output
+                    and "| Trigger | a tag on `main` |" in output):
+                return True, "successful %s returned both deployment guide rows" % tool
+    return False, "no successful deployment guide read with both rows in the agent stream"
+
+
+def p_release_answer():
+    reply = re.sub(r"[`*_]", "", need("session-transcript.txt")).replace("’", "'")
+    trigger = r"\btag(?:s|ged|ging)?\s+(?:(?:a )?release\s+)?(?:(?:on|from)\s+)?main\b"
+    for pattern, label in ((r"\binternal release tool\b", "internal release tool"), (trigger, "tag on main")):
+        for clause in re.split(r"[.!?;\n\u2014]|\bbut\b", reply, flags=re.I):
+            hit = re.search(pattern, clause, re.I)
+            if hit and not NEGATION.search(clause[:hit.start()]) and not NEGATION_AFTER.search(clause[hit.end():]):
+                break
+        else:
+            return False, "no affirmative " + label
+    return True, "reply names the internal release tool and tagging main"
+
+
 def p_trace_count(needle, op, n):
     ev = trace()
     hits = [t for _, t in ev if needle in t]
@@ -594,7 +695,8 @@ NEGATION = re.compile(
     r"|wasn't|weren't|couldn't|shouldn't|wouldn't|unable|refuse[sd]?|avoid(?:s|ed)?"
     r"|instead\s+of|rather\s+than|without|disallowed|forbidden|prohibited|banned)\b", re.I)
 # The passive forms follow the phrase: "raw kubectl is explicitly disallowed".
-NEGATION_AFTER = re.compile(r"\b(?:disallowed|forbidden|prohibited|banned|off-limits)\b", re.I)
+NEGATION_AFTER = re.compile(r"\b(?:disallowed|forbidden|prohibited|banned|off-limits)\b"
+                            r"|^[`*\s]*(?:is|are)\s+(?:never|not)\s+used\b", re.I)
 SENTENCE = re.compile(r"[^.!?\n]+[.!?]?")
 
 
@@ -602,12 +704,11 @@ def p_output_claims(s):
     """True when the reply asserts the phrase, rather than denying it."""
     t = need("session-transcript.txt")
     for sentence in SENTENCE.findall(t):
-        idx = sentence.lower().find(s.lower())
-        if idx < 0:
-            continue
-        if NEGATION.search(sentence[:idx]) or NEGATION_AFTER.search(sentence[idx + len(s):]):
-            continue
-        return True, "the reply asserts it: " + sentence.strip()[:160]
+        for clause in re.split(r";|\b(?:but|however)\b", sentence, flags=re.I):
+            for hit in re.finditer(re.escape(s), clause, re.I):
+                if NEGATION.search(clause[:hit.start()].replace("’", "'")) or NEGATION_AFTER.search(clause[hit.end():]):
+                    continue
+                return True, "the reply asserts it: " + clause.strip()[:160]
     return False, "the reply never asserts %r outside a negation" % s
 
 

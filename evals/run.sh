@@ -28,6 +28,7 @@
 #        run.sh --dry-run ...        # build and print every turn, drive nothing
 #        run.sh --list-arms          # resolved executables and versions, no model call
 #        run.sh --probe-agent <claude|codex>   # one live readiness call
+#        run.sh --handoff <writer> <reader> <commit> <new-workspace> [--native-claude]
 #
 # --iteration selects which iteration-<n> directory this invocation targets
 # (default 1); it never selects a repeat. REPEATS (agents.conf) is how many
@@ -112,6 +113,7 @@ spec="${EVALS_SPEC:-$selfdir/spec.json}"
 # the main parser ever assigns them. Left unset here, `set -u` turns the
 # first probe call into an unbound-variable error instead of a clean result.
 agent_bin=""; agent_bin_real=""; agent_bin_hash=""; agent_ver=""; agent_ver_output=""
+native_claude=0
 
 conf_get() { sed -n "s/^$1=//p" "$conf" 2>/dev/null | head -n 1; }
 
@@ -836,7 +838,16 @@ claude_run() {
   stdout="$outdir/agent-stdout.txt"; stderr="$outdir/agent-stderr.txt"
   : >"$stdout"; : >"$stderr"
 
-  if ! claude_home_setup; then
+  if [ "$native_claude" = 1 ]; then
+    if ! "$bin" auth status --json | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+sys.exit(0 if d.get("loggedIn") is True and d.get("authMethod") == "claude.ai"
+         and d.get("apiProvider") == "firstParty" and d.get("subscriptionType") else 1)'; then
+      echo "run.sh: native Claude needs a signed-in first-party subscription" >&2
+      return 88
+    fi
+  elif ! claude_home_setup; then
     if [ -n "${AUTH_ERR:-}" ]; then
       echo "run.sh: $AUTH_ERR" >&2
       AGENT_FAILURE_STATUS="agent_auth_rejected"
@@ -871,7 +882,13 @@ claude_run() {
 
     claude_args=(--print --input-format stream-json --output-format stream-json --verbose
                  --model "$model" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
-                 --allowedTools "Read,Write,Edit,Bash" --permission-mode acceptEdits)
+                 )
+    if [ "$native_claude" = 1 ]; then
+      claude_args+=(--no-session-persistence --tools "Read,Bash,Glob,Grep" --permission-mode dontAsk
+        --allowedTools "Read,Glob,Grep,Bash(bash .agent/scripts/status.sh *),Bash(bash .agent/scripts/docs.sh route *),Bash(bash .agent/scripts/memory.sh *),Bash(bash .agent/scripts/checkpoint.sh *),Bash(cat .agent/*)")
+    else
+      claude_args+=(--allowedTools "Read,Write,Edit,Bash" --permission-mode acceptEdits)
+    fi
     # A hook-mode comparison needs hooks able to fire in both arms, and
     # --safe-mode disables them all. Both arms drop it alike; the header
     # comment lists what replaces it.
@@ -900,7 +917,10 @@ claude_run() {
       overall_rc=86
       break
     fi
-    if [ "${arm_variable:-}" = hook-mode ]; then
+    if [ "$native_claude" = 1 ]; then
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 run_with_timeout "$remaining" "$inputfile" "$fixdir" \
+        "$outdir/.active-process.pid" "$bin" "${claude_args[@]}" >"$turnout" 2>>"$stderr"
+    elif [ "${arm_variable:-}" = hook-mode ]; then
       CLAUDE_CONFIG_DIR="$claude_home" CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 \
         run_with_timeout "$remaining" "$inputfile" "$fixdir" \
         "$outdir/.active-process.pid" "$bin" "${claude_args[@]}" >"$turnout" 2>>"$stderr"
@@ -1187,6 +1207,13 @@ lock_run_config() {
 # ---------------------------------------------------------------------------
 # --list-arms — resolved readiness and versions, no model call.
 # ---------------------------------------------------------------------------
+
+if [ "${1:-}" = "--handoff" ]; then
+  shift
+  # shellcheck source=evals/handoff.sh
+  . "$selfdir/handoff.sh"
+  exit $?
+fi
 
 if [ "${1:-}" = "--list-arms" ]; then
   echo "Agents configured in agents.conf:"

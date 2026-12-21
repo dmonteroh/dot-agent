@@ -18,9 +18,10 @@ Usage: memory.sh lookup --query <text> [--limit <n>] [root]
 root defaults to . — scope defaults to project, type to fact. new writes
 <root>/.agent/memory/<slug>.md and indexes it in <root>/.agent/memory.md.
 supersede rewrites an existing fact file's body, restamps its date, and
-leaves the index line alone. It refuses to drop a path, URL, id, constant,
-date, flag, or code name that no other node file holds, unless --drop names
-it as no longer true. A dropped number is reported, not refused. The next
+leaves the index line alone. The old text stays in
+<root>/.agent/archive/replaced/memory/. It refuses to drop a path, URL, id,
+constant, date, flag, or code name that no other node file holds, unless
+--drop names it as no longer true. A dropped number is reported, not refused. The next
 checkpoint lists both for the report.
 EOF
 }
@@ -38,13 +39,25 @@ need_value() {
   fi
 }
 
+# terms(s, a) adds the searchable words of s to the array a.
+terms_awk="$(da_stem_awk)"'
+  function terms(s,a,   n,i,t) {
+    s=tolower(s); gsub(/[^abcdefghijklmnopqrstuvwxyz0123456789_.\/-]+/," ",s)
+    n=split(s,t," ")
+    for(i=1;i<=n;i++) {
+      gsub(/^[.\/-]+|[.\/-]+$/,"",t[i])
+      if(length(t[i])>2 && t[i] !~ /^(the|and|for|with|from|this|that|when|read|how|what|why|where|which|who|does|did|you|our|are|was|were|can|could|would|should|please|get|its|not|has|have|had|but)$/) a[stem(t[i])]=1
+    }
+  }
+'
+
 body_tmp=""
 lookup_list=""
 lookup_hits=""
 cleanup() {
   [ -n "$body_tmp" ] && rm -f "$body_tmp"
   [ -n "$lookup_list" ] && rm -f "$lookup_list"
-  [ -n "$lookup_hits" ] && rm -f "$lookup_hits"
+  [ -n "$lookup_hits" ] && rm -f "$lookup_hits" "$lookup_hits.raw"
 }
 trap cleanup EXIT
 
@@ -161,6 +174,7 @@ run_lookup() {
   rl_root="$1"
   rl_query="$2"
   rl_limit="$3"
+  rl_project="$4"
   if has_cntrl "$rl_root"; then
     da_refuse "project root contains a control character and cannot be searched safely" "Pass a root path without control characters"
     return 1
@@ -205,37 +219,49 @@ run_lookup() {
   fi
   lookup_routed_docs "$rl_root" || return 1
 
-  set --
-  while IFS= read -r rl_file; do
-    set -- "$@" "$rl_file"
-  done <"$lookup_list"
-
   # A single awk process scans literal file arguments and owns the boundaries.
-  if [ "$#" -gt 0 ]; then
-  awk -v query="$rl_query" -v prefix="$lookup_root_phys/" '
+  # A file ranks by how many distinct query words it holds, then by how many
+  # its best line holds, so a long file that mentions each word somewhere
+  # follows a fact that states them together.
+  # It reads the paths from the list, so their number has no argument limit.
+  # Each path is absolute, so awk never takes one for an assignment.
+  if [ -s "$lookup_list" ]; then
+  LOOKUP_LIST="$lookup_list" awk -v query="$rl_query" -v prefix="$lookup_root_phys/" "$terms_awk"'
     function clean(s) { gsub(/[\t\r\n]+/, " ", s); gsub(/[[:space:]]+/, " ", s); return substr(s,1,240) }
-    function terms(s,a, n,i,t) {
-      s=tolower(s); gsub(/[^abcdefghijklmnopqrstuvwxyz0123456789_.\/-]+/," ",s)
-      n=split(s,t," "); for(i=1;i<=n;i++) if(length(t[i])>2 && t[i] !~ /^(the|and|for|with|from|this|that|when|read)$/) a[t[i]]=1
-    }
     FNR==1 {
       if (seen) emit(); seen=1; file=FILENAME
       if (index(file,prefix)==1) file=substr(file,length(prefix)+1)
-      exact=0; score=0; excerpt=""; exact_excerpt=""
+      exact=score=peak=0; excerpt=exact_excerpt=""
+      for (k in got) delete got[k]
+      isfact=(file ~ /^\.agent\/memory\//)
+      front=(isfact && $0=="---")
+      if (isfact) {
+        name=file; sub(/.*\//,"",name); sub(/\.md$/,"",name); gsub(/-/," ",name)
+        for (k in lt) delete lt[k]
+        terms(name,lt); for (k in qt) if (k in lt) { got[k]=1; score++ }
+      }
+      if (front) next
     }
+    # Frontmatter left open ends at the first line that is not a field.
+    front { if ($0=="---") { front=0; next } if ($0 ~ /^[[:alpha:]_-]+:/) next; front=0 }
+    file==".agent/memory.md" && /^<!--/ { next }
     {
       if(index(tolower($0),tolower(query))) { exact=1; if(exact_excerpt=="") exact_excerpt=clean($0) }
-      delete lt; terms($0,lt); for(k in qt) if(k in lt) score++
-      if(excerpt=="" && $0 !~ /^[[:space:]]*$/) excerpt=clean($0)
+      for (k in lt) delete lt[k]
+      terms($0,lt); here=0
+      for(k in qt) if(k in lt) { here++; if(!(k in got)) { got[k]=1; score++ } }
+      if(here>peak || (excerpt=="" && $0 !~ /^[[:space:]]*$/)) { if(here>peak) peak=here; excerpt=clean($0) }
     }
-    function emit( kind,e) {
+    function emit(  kind) {
       kind=exact ? "exact" : (score ? "overlap" : "")
-      e=(exact ? exact_excerpt : excerpt)
-      if(kind!="") print kind "\t" file "\t" clean(e)
+      if(kind!="") printf "%s\t%d\t%d\t%d\t%s\t%s\n", kind, score, peak, ++order, file, (exact ? exact_excerpt : excerpt)
     }
-    BEGIN { terms(query,qt) }
+    BEGIN {
+      terms(query,qt)
+      while ((getline path < ENVIRON["LOOKUP_LIST"]) > 0) ARGV[ARGC++]=path
+    }
     END { if(seen) emit() }
-  ' "$@" >"$lookup_hits" || {
+  ' >"$lookup_hits.raw" && sort -t "$(printf '\t')" -k1,1 -k2,2nr -k3,3nr -k4,4n "$lookup_hits.raw" | cut -f1,5,6 >"$lookup_hits" || {
     da_refuse "canonical lookup could not read all selected files" "Check that the files under .agent/ are readable, then run this call again"
     return 1
   }
@@ -245,18 +271,34 @@ run_lookup() {
 
   rl_n=0
   rl_total=$(wc -l <"$lookup_hits" | tr -d '[:space:]') || return 1
+  local versions version i
+  local -a paths=() hits=() excerpts=() kinds=()
   for rl_kind in exact overlap; do
-    while IFS="$(printf '\t')" read -r rl_hit_kind rl_file rl_excerpt; do
+    while IFS=$'\t' read -r rl_hit_kind rl_file rl_excerpt; do
       [ "$rl_hit_kind" = "$rl_kind" ] || continue
-      rl_rel="$rl_file"
-      rl_abs="$rl_root/$rl_rel"
-      if [ "$rl_n" -lt "$rl_limit" ]; then
-        rl_version=$(digest_file "$rl_abs") || return 1
-        printf '%s\t%s\t%s\t%s\n' "$rl_kind" "$rl_rel" "$rl_version" "$rl_excerpt"
-        rl_n=$((rl_n + 1))
-      fi
+      paths+=("$rl_root/$rl_file")
+      hits+=("$rl_file")
+      excerpts+=("$rl_excerpt")
+      kinds+=("$rl_kind")
+      rl_n=$((rl_n+1))
+      [ "$rl_n" -lt "$rl_limit" ] || break 2
     done <"$lookup_hits"
   done
+  if [ "$rl_n" -gt 0 ]; then
+    versions=$(da_hash_files "${paths[@]}") || return 1
+    i=0
+    while IFS= read -r version; do
+      [ -n "$version" ] && [ "$i" -lt "$rl_n" ] || return 1
+      printf '%s\t%s\t%s\t%s\n' "${kinds[$i]}" "${hits[$i]}" "$version" "${excerpts[$i]}"
+      i=$((i+1))
+    done <<<"$versions"
+    [ "$i" -eq "$rl_n" ] || return 1
+  fi
+  # The project's own docs follow, in the checkout the caller named.
+  while IFS=$'\t' read -r rl_file rl_line rl_excerpt; do
+    version=$(digest_file "$rl_project/$rl_file") || return 1
+    printf 'project\t%s:%s\t%s\t%s\n' "$rl_file" "$rl_line" "$version" "$rl_excerpt"
+  done < <(da_project_docs "$rl_project" "$rl_query" | grep -v "^$(printf '\t')")
   if [ "$rl_total" -gt "$rl_n" ]; then
     if [ "$rl_n" -ge 100 ]; then
       echo "memory.sh: lookup showed $rl_n of $rl_total matches; refine --query to see omitted matches (--limit maximum is 100)" >&2
@@ -266,6 +308,43 @@ run_lookup() {
       echo "memory.sh: lookup showed $rl_n of $rl_total matches; rerun with --limit $rl_follow to show more (maximum 100)" >&2
     fi
   fi
+}
+
+# Names up to three facts that share the most words with the one just written,
+# for the caller to judge. It never refuses: wording cannot tell a correction
+# from a neighbor. A fact is near when it shares at least NEAR_MIN_SHARED words
+# and half the words of the shorter of the two. Both are chosen defaults.
+NEAR_MIN_SHARED=3
+near_facts() { # $1 memory directory, $2 the new fact file
+  local nf_file nf_text nf_args=()
+  for nf_file in "$1"/*.md; do
+    [ "$nf_file" = "$2" ] || [ ! -f "$nf_file" ] || nf_args+=("$nf_file")
+  done
+  [ "${#nf_args[@]}" -gt 0 ] || return 0
+  awk -v min="$NEAR_MIN_SHARED" "$terms_awk"'
+    FNR==1 {
+      if (files++ > 1) emit()
+      file=FILENAME; front=($0=="---"); text=""
+      for (k in own) delete own[k]
+      if (front) next
+    }
+    front { if ($0=="---") { front=0; next } if ($0 ~ /^[[:alpha:]_-]+:/) next; front=0 }
+    {
+      if (text=="" && $0 !~ /^[[:space:]]*$/) { text=$0; gsub(/[[:space:]]+/," ",text); text=substr(text,1,160) }
+      if (files==1) terms($0,mine); else terms($0,own)
+    }
+    function emit(  k,shared,a,b) {
+      for (k in mine) { a++; if (k in own) shared++ }
+      for (k in own) b++
+      if (shared>=min && shared*2>=(a<b ? a : b)) printf "%d\t%s\t%s\n", shared, file, text
+    }
+    END { if (files>1) emit() }
+  ' "$2" "${nf_args[@]}" | sort -t "$(printf '\t')" -k1,1nr -k2,2 | head -n 3 | cut -f2- \
+    | while IFS=$'\t' read -r nf_file nf_text; do
+      nf_file=${nf_file##*/}
+      printf 'NEAR: memory/%s says: %s\n' "$nf_file" "$nf_text"
+      printf 'NEAR: if that is the same fact, put the current text in it with memory.sh supersede --slug %s, then delete the new file and its index line\n' "${nf_file%.md}"
+    done
 }
 
 validate_slug() {
@@ -285,11 +364,12 @@ validate_slug() {
 # rewrite loses only by mistake. Class value is a number or counted thing,
 # which an update replaces. A value the new text or another node file still
 # holds, matched without case, is kept. Each --drop value names one dropped on
-# purpose. The session log, scripts, and generated indexes are not knowledge.
+# purpose. The session log, scripts, generated indexes, and the replaced texts
+# supersede itself archived are not knowledge.
 lost_anchors() { # $1 old fact file, $2 new body file, $3 node dir, $4 file listing --drop values
   local list
   list=$(mktemp "${TMPDIR:-/tmp}/memory-corpus.XXXXXX") || return 2
-  (cd "$3" && find . \( -path ./scripts -o -path ./indexes -o -path ./.state \) -prune -o \
+  (cd "$3" && find . \( -path ./scripts -o -path ./indexes -o -path ./.state -o -path ./archive/replaced \) -prune -o \
     -type f -name '*.md' ! -path "./memory/${1##*/}" ! -path ./session-log.md -print) >"$list" || { rm -f "$list"; return 2; }
   MS_OLD="$1" MS_BODY="$2" MS_LIST="$list" MS_NODE="$3" MS_DROP="$4" awk '
     function add(a, c) { if (a == "" || (a in seen)) return; seen[a] = 1; an[++n] = a; ac[n] = c }
@@ -435,9 +515,11 @@ lookup)
   [ -n "$query" ] || refuse "lookup requires --query <text>" "Run this call again with --query and the words to search for"
   case "$limit" in *[!0-9]*|"") refuse "--limit must be an integer from 1 to 100" "Pass such a number, or drop --limit for 20" ;; esac
   [ "$limit" -ge 1 ] && [ "$limit" -le 100 ] || refuse "--limit must be an integer from 1 to 100" "Pass such a number, or drop --limit for 20"
+  # A linked worktree borrows the node but searches its own project files.
+  checkout="$root"
   root=$(da_record_root "$root") || exit 1
   [ -d "$root/.agent" ] || refuse "$root/.agent does not exist" "Pass the folder that holds .agent/ as the last argument"
-  run_lookup "$root" "$query" "$limit" || exit 1
+  run_lookup "$root" "$query" "$limit" "$checkout" || exit 1
   exit 0 ;;
 new)
   slug=""
@@ -519,7 +601,7 @@ new)
   memdir="$agent/memory"
   factfile="$memdir/$slug.md"
 
-  if [ ! -f "$memory" ]; then
+  if [ ! -f "$memory" ] && ! da_make_private "$agent" memory.md; then
     refuse "$memory does not exist, and memory.sh writes only to an initialized node" "Pass the folder that holds .agent/ as the last argument"
   fi
   if [ ! -w "$memory" ]; then
@@ -562,6 +644,7 @@ EOF
     echo "memory.sh: search purpose, rules, routed docs, source, and existing facts first."
     echo "memory.sh: if one already states this, remove the new fact and update that source or its routing."
     echo "memory.sh: one fact per file — supersede in place with memory.sh supersede --slug <slug> --fact \"…\" (the body is rewritten, the date restamped, the filename kept), and drop it once no work here changes on it. Full contract: memory.md's header."
+    near_facts "$memdir" "$factfile"
     printf 'written\t%s\t%s\n' "$slug" "$(digest_file "$factfile")"
     exit 0
   fi
@@ -642,7 +725,7 @@ supersede)
   memdir="$agent/memory"
   factfile="$memdir/$slug.md"
 
-  if [ ! -f "$memory" ]; then
+  if [ ! -f "$memory" ] && ! da_make_private "$agent" memory.md; then
     refuse "$memory does not exist, and memory.sh writes only to an initialized node" "Pass the folder that holds .agent/ as the last argument"
   fi
   memory_lock "$root"
@@ -705,6 +788,10 @@ EOF
     rm -f "$tmpfile"
     refuse "could not write $tmpfile, and $factfile is unchanged" "Check that .agent/memory/ is writable, then run this call again"
   fi
+  kept=$(da_keep_replaced "$agent" memory "$factfile") || {
+    rm -f "$tmpfile"
+    refuse "could not keep the old text of $slug in the archive, and $factfile is unchanged" "Check that .agent/archive/ is writable, then run this call again"
+  }
   if [ -n "$expected" ]; then
     actual=$(digest_file "$factfile") || { rm -f "$tmpfile"; refuse "could not read $factfile" "Check that it is readable, then run this call again"; }
     if [ "$expected" != "$actual" ]; then
@@ -715,6 +802,7 @@ EOF
   if mv "$tmpfile" "$factfile"
   then
     echo "memory.sh: superseded $factfile and stamped $date_stamp"
+    echo "memory.sh: kept the old text at $kept. Delete that copy if the old text held a secret."
     [ -z "$lost_values" ] || echo "memory.sh: no file in the node holds these values from the old text any more: $lost_values. Put back each one that still holds, and name each one that was false in your report."
     # The next checkpoint lists what left the node, so the report names it.
     gone=$(printf '%s' "$drops" | awk 'NF { printf "%s%s", (n++ ? ", " : ""), $0 }')

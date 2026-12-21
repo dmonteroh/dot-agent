@@ -5,7 +5,9 @@ unset CDPATH
 
 VERSION=6.3.0
 SOURCE_ROOTS=src
-TEST_PATH_RE='(^|/)(test|tests|spec|specs)/|(^|/)[^/]*(test|spec)\.[^/]+$'
+TEST_PATH_RE='(^|/)(([^/]+[._-])?(test|spec)s?|test[_-][^/]+|[^/]+(Test|Tests|Spec))\.(bash|c|cc|cjs|cpp|cs|cts|exs|go|java|js|jsx|kt|kts|lua|mjs|mts|php|py|rb|rs|scala|sh|swift|ts|tsx)$|\.bats$|(^|/)test/([^/]+/)*[^/]+\.(cjs|cts|js|mjs|mts|ts)$|(^|/)tests/([^/]+\.rs|[^/]+/main\.rs)$'
+default_test_re=$TEST_PATH_RE
+legacy_test_re='(^|/)(test|tests|spec|specs)/|(^|/)[^/]*(test|spec)\.[^/]+$'
 CATALOGS=auto
 MAX_FINDINGS=20
 SCRATCH_DIR=tmp/scratch
@@ -54,6 +56,11 @@ if [ -f "$conf" ]; then
   # An empty SCRATCH_DIR is a value: it turns the scratch prompts off.
   grep -q '^SCRATCH_DIR=' "$conf" && SCRATCH_DIR=$(conf_get SCRATCH_DIR)
 fi
+case "$TEST_PATH_RE" in
+  # A numeric backreference depends on the original capture group numbering.
+  *\\[1-9]*) ;;
+  "$legacy_test_re" | "$legacy_test_re|"*) TEST_PATH_RE=$default_test_re${TEST_PATH_RE#"$legacy_test_re"} ;;
+esac
 
 case "$MAX_FINDINGS" in
   "" | *[!0-9]*)
@@ -124,29 +131,27 @@ tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/review-v63.XXXXXX") || {
 }
 cleanup() { rm -rf "$tmpdir"; }
 trap cleanup EXIT HUP INT TERM
-changed_z="$tmpdir/changed.z"
-: >"$changed_z"
-git -C "$root" -c core.quotepath=false diff --name-only -z "$merge_base" -- >"$changed_z" || {
+git -C "$root" diff --relative --name-only --diff-filter=d -z "$merge_base" -- >"$tmpdir/tracked" || {
   echo "review.sh: git diff against '$merge_base' failed" >&2
   exit 2
 }
-git -C "$root" ls-files --others --exclude-standard -z >>"$changed_z" || {
+git -C "$root" ls-files --others --exclude-standard -z >"$tmpdir/untracked" || {
   echo "review.sh: could not list untracked files" >&2
   exit 2
 }
 
 changed=()
-while IFS= read -r -d '' path; do
-  [ -f "$root/$path" ] || continue
-  if [ -n "$SCRATCH_DIR" ]; then
-    case "$path" in "$SCRATCH_DIR"/*) continue ;; esac
-  fi
-  duplicate=0
-  for known in "${changed[@]-}"; do
-    [ "$known" = "$path" ] && { duplicate=1; break; }
-  done
-  [ "$duplicate" -eq 1 ] || changed+=("$path")
-done <"$changed_z"
+sources=()
+for origin in tracked untracked; do
+  while IFS= read -r -d '' path; do
+    [ -f "$root/$path" ] || continue
+    if [ -n "$SCRATCH_DIR" ]; then
+      case "$path" in "$SCRATCH_DIR"/*) continue ;; esac
+    fi
+    changed+=("$path")
+    sources+=("$origin")
+  done <"$tmpdir/$origin"
+done
 
 catalogs=()
 if [ "$CATALOGS" = auto ]; then
@@ -162,7 +167,16 @@ else
   set +f
 fi
 
-is_test_path() { printf '%s\n' "$1" | grep -Eq "$TEST_PATH_RE"; }
+is_test_path() {
+  case "$1" in
+    *.[mM][dD] | *.[mM][dD][xX] | *.[mM][aA][rR][kK][dD][oO][wW][nN]) return 1 ;;
+  esac
+  if [ "$TEST_PATH_RE" != "$default_test_re" ]; then
+    printf '%s\n' "$1" | grep -Eq "$TEST_PATH_RE"
+  else
+    [[ "$1" =~ $TEST_PATH_RE ]]
+  fi
+}
 is_source_path() {
   source_path=$1
   set -f
@@ -190,35 +204,66 @@ emit_review() {
 }
 
 tests=()
-for path in "${changed[@]-}"; do
-  [ -n "$path" ] || continue
-  is_test_path "$path" && tests+=("$path")
-done
-
-# Test files feed only CATALOG_CANDIDATE, for exported helpers and fixtures:
-# a duplicated test helper is a catalog miss like any other.
-for path in "${changed[@]-}"; do
-  [ -n "$path" ] || continue
-  supported_source "$path" || continue
+inspect=()
+test_flags=()
+: >"$tmpdir/paths"
+: >"$tmpdir/map"
+for i in "${!changed[@]}"; do
+  path=${changed[$i]}
   test_file=0
   if is_test_path "$path"; then
+    tests+=("$path")
     test_file=1
-    case "$path" in *.sh | *.bash) continue ;; esac
   else
     is_source_path "$path" || continue
   fi
-
-  added="$tmpdir/added"
-  : >"$added"
-  if git -C "$root" ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
-    git -C "$root" -c core.quotepath=false diff --unified=0 "$merge_base" -- "$path" \
-      | awk '/^\+\+\+ / { next } /^\+/ { print substr($0, 2) }' >"$added"
-    diff_rc=${PIPESTATUS[0]}
-    [ "$diff_rc" -eq 0 ] || { echo "review.sh: could not inspect $path" >&2; exit 2; }
-  else
-    cp "$root/$path" "$added" || { echo "review.sh: could not inspect $path" >&2; exit 2; }
+  supported_source "$path" || continue
+  if [ "$test_file" = 1 ]; then
+    case "$path" in *.sh | *.bash) continue ;; esac
   fi
+  inspect+=("$i")
+  test_flags[$i]=$test_file
+  added="$tmpdir/added.$i"
+  if [ "${sources[$i]}" = untracked ]; then
+    cp "$root/$path" "$added" || { echo "review.sh: could not inspect $path" >&2; exit 2; }
+  elif [[ "$path" == *[[:cntrl:]]* || "$path" == *'"'* || "$path" == *'\'* ]]; then
+    # C-quoted patch headers cannot be matched as literal pathnames.
+    git -C "$root" --literal-pathspecs diff --no-color --unified=0 "$merge_base" -- "$path" \
+      | awk '/^@@ / {hunk=1} hunk && /^\+/ {print substr($0, 2)}' >"$added" || exit 2
+  else
+    printf '%s\0' "$path" >>"$tmpdir/paths" || exit 2
+    printf '%s\t%s\n' "$i" "$path" >>"$tmpdir/map" || exit 2
+    : >"$added" || exit 2
+  fi
+done
 
+if [ -s "$tmpdir/paths" ]; then
+  # Only numbers from our path map can name output files. A line of added
+  # source can itself start with "+++ b/", so read headers only before hunks.
+  if ! xargs -0 git -C "$root" --literal-pathspecs -c core.quotepath=false diff --relative \
+    --no-renames --no-color --src-prefix=a/ --dst-prefix=b/ --unified=0 "$merge_base" -- <"$tmpdir/paths" \
+    | DIR="$tmpdir" awk '
+      NR==FNR { ids[substr($0,index($0,"\t")+1)]=$1; next }
+      /^diff --git / { if (out != "") close(out); out=""; hunk=0; next }
+      !hunk && /^\+\+\+ b\// {
+        name=substr($0,7)
+        sub(/\t$/, "", name)
+        if (!(name in ids)) exit 1
+        out=ENVIRON["DIR"] "/added." ids[name]
+        next
+      }
+      /^@@ / { hunk=1 }
+      hunk && /^\+/ { if (out == "") exit 1; print substr($0,2) >>out }
+    ' "$tmpdir/map" -; then
+    echo "review.sh: could not attribute added lines to changed paths" >&2
+    exit 2
+  fi
+fi
+
+for i in ${inspect[@]+"${inspect[@]}"}; do
+  path=${changed[$i]}
+  test_file=${test_flags[$i]}
+  added="$tmpdir/added.$i"
   symbols="$tmpdir/symbols"
   : >"$symbols"
   case "$path" in

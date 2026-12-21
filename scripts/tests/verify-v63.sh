@@ -79,7 +79,7 @@ verify="$root/.agent/scripts/verify.sh"
 
 version=$(bash "$verify" --version)
 printf '%s\n' "$version" | grep -qF 'dot-agent v6.3' \
-  && printf '%s\n' "$version" | grep -qF 'receipt schema 3' \
+  && printf '%s\n' "$version" | grep -qF 'receipt schema 4' \
   && ok "version identifies dot-agent and receipt schema" || bad "incomplete version output: $version"
 
 expect_rc 0 "genuine TAP success and paths with spaces" bash "$verify" run test --root "$root"
@@ -101,6 +101,25 @@ expect_rc 1 "nonzero check fails" bash "$verify" run fail --root "$root"
 has $'^receipt\t.*\tfail\tfail\t7\t1$' "$tmp/stdout" && ok "nonzero result preserves exit" || bad "nonzero result preserves exit"
 fail_id=$(awk -F '\t' '{print $2}' "$tmp/stdout")
 expect_rc 0 "current failed receipt validates" bash "$verify" check "$fail_id" --root "$root"
+failed_record=$(cat "$tmp/stdout")
+expect_rc 0 "validate current receipts together" bash "$verify" check-set "$fail_id,$receipt_id" --root "$root"
+snapshot=$(sed -n 's/^fingerprint=//p' "$receipt_file")
+expected_set=$(printf 'snapshot\t%s\n%s\n%s' "$snapshot" "$failed_record" "$record")
+[ "$(cat "$tmp/stdout")" = "$expected_set" ] && ok "one snapshot preserves receipt order and outcomes" || bad "receipt set lost its fingerprint, order or failure"
+expect_rc 2 "one absent receipt invalidates the entire set" bash "$verify" check-set "$receipt_id,missing" --root "$root"
+[ ! -s "$tmp/stdout" ] && ok "invalid sets publish no partial results" || bad "partial receipt set escaped"
+cp "$receipt_file" "$tmp/saved.receipt"
+chmod 644 "$receipt_file"
+printf 'extra' >>"$receipt_file"
+expect_rc 2 "trailing bytes without a newline invalidate a receipt" bash "$verify" check "$receipt_id" --root "$root"
+{ head -n 3 "$tmp/saved.receipt"; printf 'status=pass\0tamper\n'; tail -n +5 "$tmp/saved.receipt"; } >"$receipt_file"
+expect_rc 2 "a NUL cannot hide an edit inside a receipt field" bash "$verify" check "$receipt_id" --root "$root"
+cat "$tmp/saved.receipt" >"$receipt_file"
+printf '\0' >>"$receipt_file"
+expect_rc 2 "a trailing NUL invalidates a receipt" bash "$verify" check "$receipt_id" --root "$root"
+expect_rc 0 "reuse can filter invalid receipts before running uncovered checks" bash "$verify" check-set "$receipt_id,bad/id,$fail_id" --current-only --root "$root"
+[ "$(cat "$tmp/stdout")" = "$(printf 'snapshot\t%s\n%s' "$snapshot" "$failed_record")" ] && ok "reuse selects only valid receipts" || bad "invalid receipt survived selection"
+mv "$tmp/saved.receipt" "$receipt_file"
 mkdir "$tmp/lost"
 expect_rc 1 "a check whose output was removed is inconclusive" env TMPDIR="$tmp/lost" bash "$verify" run lost --root "$root"
 has $'\tinconclusive\tlost\t0\tunknown$' "$tmp/stdout" && has 'output was removed while it ran' "$tmp/stderr" && ok "lost output is never a pass" || bad "lost output is never a pass"
@@ -503,6 +522,9 @@ case "$1" in
   tapmix) printf 'ok 1 - skiplist # skip\n  ---\n  example: |\n    1..0\n  ...\nok 2 - name contains # skipper\n1..2\n' ;;
   tapgroup) printf '    ok 1 - skipped # SKIP\n    1..1\nok 1 - group\n1..1\n' ;;
   tapchildren) printf '    ok - ran\n    ok - skipped # SKIP\n    1..2\nok 1 - group\n1..1\n' ;;
+  tapmasked) printf 'TAP version 13\n1..1\nnot ok 1 - failure\n' ;;
+  tapbail) printf 'TAP version 13\n1..1\nok 1 - assertion\nBail out! setup lost\n' ;;
+  taptodo) printf '1..2\nnot ok 1 - known failure # tOdO fix later\nok 2 - ran\n' ;;
   cutversion) printf 'TAP version 13\nok 1 - one\nRan 3 tests in 0.100s\n' ;;
   cutplan) printf '1..3\nok 1 - one\nRan 3 tests in 0.100s\n' ;;
   build) printf 'built\n' >>src/input.txt; printf 'built\n' ;;
@@ -535,10 +557,13 @@ tapskip inconclusive 0
 tapmix pass 1
 tapgroup inconclusive 0
 tapchildren pass 1
+tapmasked fail 1
+tapbail fail 1
+taptodo pass 1
 cutversion inconclusive unknown
 cutplan inconclusive unknown
 EOF
-[ "$auto_rows" -eq 16 ] && ok "every auto row ran" || bad "auto rows ran: $auto_rows"
+[ "$auto_rows" -eq 19 ] && ok "every auto row ran" || bad "auto rows ran: $auto_rows"
 # why names the cause of the run just recorded, in the one word checkpoint.sh
 # reads, and the run's last line carries the matching next step.
 auto_why() {
@@ -547,6 +572,8 @@ auto_why() {
 }
 auto_case pytestnone inconclusive 0
 auto_why empty 'pytestnone exited 0 and ran 0 tests, so the result is inconclusive\. Run it over at least one test$'
+expect_rc 1 "a TAP failure with exit zero fails verification" bash "$auto_verify" run tapmasked --root "$auto_root"
+auto_why failed 'tapmasked reported a TAP failure or bailout but exited 0\. Fix .* to propagate the test runner.*exit status$'
 auto_case goplain inconclusive unknown
 auto_why uncounted "goplain exited 0, but its output carries no test count this script reads.*Make \.agent/scripts/checks\.sh run the runner with its TAP reporter.*Leave the project's own test command as it is$"
 auto_case build inconclusive unknown

@@ -18,6 +18,7 @@ Usage: docs.sh new --name <file> --read-when "…" [root]
        docs.sh check --name <file> [root]
        docs.sh route [root] --paths <path>... [--base <ref>]
        docs.sh route [root] --base <ref>
+       docs.sh route [root] --query "topic terms" [--explain] [--paths <path>...]
 
 root defaults to . — new writes <root>/.agent/docs/<file> and a routing row
 in <root>/.agent/docs/architecture.md; rehook rewrites an existing doc's
@@ -26,7 +27,9 @@ sync reconciles one doc's routing entry with its header and headings, or every
 routed doc's when --name is left out.
 check records HEAD in the doc's "Checked:" stamp, after you have re-read the
 code the doc cites; links.sh reports cited paths changed since that commit.
-route prints one line per routed doc that cites a given path, stamped or not:
+--query finds topic and fact pointers, catalogs and other doc names.
+--explain reports matching fields, scores and omissions on stderr.
+With --paths or --base, route prints one line per routed doc that cites a given path, stamped or not:
   ROUTE: <doc path> | <Read when: hook> | <cited path>
 A cited directory written with a slash matches every path under it. --paths takes the arguments up
 to the next flag, so give root first. --base adds the paths changed since the
@@ -542,12 +545,19 @@ check)
   ;;
 
 route)
+  query=""
+  explain=0
   paths=()
   base=""
   base_given=0
   root="."
   while [ $# -gt 0 ]; do
     case "$1" in
+    --query)
+      [[ "${2-}" == *[![:space:]]* ]] && case "$2" in --paths|--base|--query|--explain|--help) false ;; esac \
+        || da_refuse "--query needs a topic" "Pass quoted terms such as --query refunds" || exit
+      query=$2; shift 2 ;;
+    --explain) explain=1; shift ;;
     --paths)
       shift
       [ $# -gt 0 ] && case "$1" in --*) false ;; esac \
@@ -566,10 +576,166 @@ route)
     *) root="$1"; shift ;;
     esac
   done
-  [ "${#paths[@]}" -gt 0 ] || [ "$base_given" -eq 1 ] \
-    || da_refuse "route needs the paths to look up" "Pass --paths <path>... or --base <ref>" || exit
+  [ "$explain" = 0 ] || [ -n "$query" ] \
+    || da_refuse "--explain needs a topic" "Pass --query with the topic to explain" || exit
+  [ "${#paths[@]}" -gt 0 ] || [ "$base_given" -eq 1 ] || [ -n "$query" ] \
+    || da_refuse "route needs a topic or paths" "Pass --query <terms>, --paths <path>... or --base <ref>" || exit
   [ -d "$root/.agent" ] \
     || da_refuse "no .agent directory at $root/.agent" "Run from the node's project root, or pass that root before --paths" || exit
+
+  if [ -n "$query" ]; then
+    node=$(da_node_dir "$root") || exit 1
+    project_docs=$(da_project_docs "$root" "$query") || exit 1
+    (
+      cd "$node" || exit 1
+      for file in docs/*.md docs/*/*.md memory/*.md; do
+        case "$file" in docs/architecture.md|docs/references/*|*/references/*) continue ;; esac
+        [ -f "$file" ] || continue
+        if [ -L "$file" ] || [ -L "${file%/*}" ] || [ -L "${file%%/*}" ] || [[ "$file" == *[[:cntrl:]]* ]]; then
+          da_refuse "unsafe discovery path: $file" "Use regular files and directories inside the node" || exit
+        fi
+        printf '%s\n' "$file"
+      done
+    ) | (cd "$node" && QUERY="$query" PROJECT_DOCS="$project_docs" awk -v explain="$explain" "$(da_query_awk)"'
+      BEGIN {
+        parse_query()
+        # The closing lines are longer when project docs are listed.
+        found = split(ENVIRON["PROJECT_DOCS"], project, "\n")
+        remaining = 4000 - (found ? 480 : 250)
+        offer("Paths relative to .agent/" (found ? ". PROJECT paths start at the project root" : ""), "header")
+        if (explain) print "Distinct search terms: " n+0 >> "/dev/stderr"
+      }
+      function offer(text, kind, key) {
+        if (length(text) + 1 > remaining) { omitted[kind]++; return }
+        listed[kind] = 1
+        remaining -= length(text) + 1
+        print text
+        if (explain && key != "") print key, why[key] >> "/dev/stderr"
+      }
+      function scan(text, weight, field,    i, hits, candidate) {
+        text = tolower(text)
+        for (i = 1; i <= n; i++) {
+          candidate = (field == "path" && term[i] ~ /^(docs|memory)\//) ? tolower(file) : text
+          if (!matches(i, candidate)) continue
+          hits++
+          if (weight > best[i]) {
+            score += weight - best[i]
+            best[i] = weight
+            source[i] = field
+          }
+        }
+        return hits * weight
+      }
+      {
+        file = $0
+        for (i in best) delete best[i]
+        score = peak = row = section = 0
+        hook = heading = label = fence = ""
+        scan(substr(file, index(file, "/")+1), 3, "path")
+        while ((rc = getline line < file) > 0) {
+          row++
+          if (fence != "") {
+            scan(line, 1, "body")
+            if (match(line, /^ *(`+|~+)[ \t]*$/)) {
+              marker = line
+              gsub(/[ \t]/, "", marker)
+              if (index(marker, fence) == 1) fence = ""
+            }
+            continue
+          }
+          if (match(line, /^ *(```+|~~~+)/)) {
+            fence = substr(line, 1, RLENGTH)
+            sub(/^ */, "", fence)
+            continue
+          }
+          if (file ~ /^docs\// && row <= 5 && hook == "" && line ~ /^<!-- Read when: .* -->$/) {
+            hook = substr(line, 17, length(line) - 20)
+            scan(hook, 3, "hook")
+            continue
+          }
+          if (line ~ /^## /) {
+            heading = substr(line, 4)
+            section = row
+          }
+          strength = line ~ /^##? / ? scan(line, 3, "heading") : scan(line, 1, "body")
+          if (strength > peak) {
+            peak = strength
+            at = section ? section : row
+            label = heading
+          }
+        }
+        close(file)
+        if (rc < 0) exit 1
+        if (explain) {
+          fields["path"] = fields["hook"] = fields["heading"] = fields["body"] = 0
+          for (i in best) fields[source[i]]++
+          why[file] = "score=" score " path=" fields["path"] " hook=" fields["hook"] " heading=" fields["heading"] " body=" fields["body"]
+        }
+        if (file ~ /^memory\//) {
+          if (score) facts[score, ++nf[score]] = file
+          next
+        }
+        have_docs = 1
+        if (hook ~ /^ANY([[:space:]]|$)/) {
+          offer("CATALOG: " file " | " hook, "catalogs", file)
+          next
+        }
+        names[++count] = file
+        rank[file] = score
+        detail[file] = file (peak ? ":" at : "") " | " hook (label == "" ? "" : " | " label)
+      }
+      END {
+        for (slot = 1; slot <= 6; slot++) {
+          winner = ""
+          for (j = 1; j <= count; j++)
+            if (rank[names[j]] > rank[winner]) winner = names[j]
+          if (!length(winner)) break
+          offer("TOPIC: " detail[winner], "topics", winner)
+          rank[winner] = -1
+        }
+        for (j = 1; j <= found; j++) {
+          split(project[j], cell, "\t")
+          if (cell[1] == "") more = cell[2]
+          else offer("PROJECT: " cell[1] ":" cell[2] (cell[3] == "" ? "" : " | " cell[3]), "project docs")
+          have_match = 1
+        }
+        for (s = 3*n; s > 0; s--)
+          for (j = 1; j <= nf[s]; j++) {
+            fact = facts[s,j]
+            offer("FACT: " fact, "facts", fact)
+            have_match = 1
+          }
+        if (more) print more " more project docs match."
+        if (listed["project docs"] && listed["facts"])
+          print "If a FACT disagrees with a PROJECT file, go by the file unless the code says otherwise, and report the difference."
+        other = "Other docs/ (including weaker matches):"
+        for (j = 1; j <= count; j++) {
+          if (rank[names[j]] < 0) continue
+          name = substr(names[j], 6)
+          if (length(other) + length(name) + 2 <= remaining) {
+            other = other " " name
+            shown++
+          } else omitted["names"]++
+        }
+        if (shown) print other
+        for (kind in omitted) {
+          printf "%d %s omitted. ", omitted[kind], kind
+          if (explain) print omitted[kind], kind, "omitted" >> "/dev/stderr"
+          incomplete = 1
+        }
+        if (!have_docs && have_match && !incomplete)
+          print "Open the matching files directly."
+        else if (!have_docs)
+          print "No area docs. Check memory.md for gaps or retry --query with narrower terms."
+        else if (incomplete || slot == 1)
+          print "Check docs/architecture.md and memory.md for gaps. Retry --query with narrower terms or use --paths."
+        else print "Open the relevant sources directly. The full routing table is only for gaps."
+      }
+    ')
+    result=("${PIPESTATUS[@]}")
+    [ "${result[0]}" = 0 ] && [ "${result[1]}" = 0 ] \
+      || da_refuse "could not search this node" "Check file access and read docs/architecture.md and memory.md directly" || exit
+  fi
 
   # The changed set is the one review.sh inspects: the diff from the merge
   # base with HEAD, plus untracked files. A deleted path stays in, because a

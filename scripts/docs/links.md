@@ -14,7 +14,7 @@ Usage: links.sh [root]    # root defaults to . — audits <root>/.agent/
 | `BROKEN:` | a path a node file cites that does not exist |
 | `STALE:` | a project path a stamped doc cites changed, or was removed or renamed, in a commit after the doc's stamp |
 
-Findings are review triggers, not errors: an orphan is often a file that should be cited, sometimes one that should be deleted, occasionally neither. **No finding reaches the exit status** — the report is the product. The two non-zero exits are not findings about a node: a root holding no `.agent/`, which is a usage error, and a temporary folder links.sh cannot create. The file lists it reads go through that folder rather than the command line, so a node with thousands of docs is audited in full.
+Findings are review triggers, not errors: an orphan is often a file that should be cited, sometimes one that should be deleted, occasionally neither. **No finding reaches the exit status** — the report is the product. The non-zero exits are not findings about a node: a root holding no `.agent/`, which is a usage error, a temporary folder links.sh cannot use, and a history Git cannot read. The file lists it reads go through that folder rather than the command line, so a node with thousands of docs is audited in full.
 
 ## Scope
 
@@ -65,7 +65,7 @@ STALE: docs/payments.md cites src/retry.ts, removed or renamed in 1 commit since
 
 A backticked word that git never held at the stamp is not a path, so it is never reported. A directory counts only when the citation holds a slash, as in `src/billing` or `src/`: a bare word such as `src` is prose, even where a directory of that name exists.
 
-A commit that also changed the doc is not counted. The doc moved with the code, which is what restamping in the same change records. One summary line follows: how many docs are stamped, how many are not, and how many citations are stale.
+A merge counts only when the merge itself changed the path. One that brings the stamped content into another branch is not a change. A commit that also changed the doc is not counted. The doc moved with the code, which is what restamping in the same change records. One summary line follows: how many docs are stamped, how many are not, and how many citations are stale.
 
 Three cases print one line instead of findings, and none of them changes the exit status:
 
@@ -73,7 +73,9 @@ Three cases print one line instead of findings, and none of them changes the exi
 |---|---|
 | no doc carries a stamp | nothing, the check is opt-in |
 | the root is not a git repository with commits | `links.sh: N docs carry a Checked stamp, but <root> is not a git repository with commits — drift check skipped` |
-| a stamp is not a commit in this repository | `links.sh: docs/<doc> is stamped at <stamp>, which is not a commit in this repository — …` |
+| a stamp is not a commit in this repository, and no commit brought it in | `links.sh: docs/<doc> is stamped at <stamp>, which is not a commit in this repository — …` |
+
+A squash or rebase merge leaves the stamped commit behind, and a clone never receives it. When `HEAD` does not contain the stamped commit, the check counts from the commit that brought the stamp into the history. It cannot see a change that was squashed together with the stamp. A shallow clone does not hold enough history to find that commit, so it prints the last line above.
 
 A doc with no stamp is unchecked. It produces no finding and is counted in the summary line only.
 
@@ -103,4 +105,5 @@ Three sources are excluded from the `BROKEN:` walk because they name files in a 
 - Both lists leave out `.git` and the common dependency and build directories.
 - A linked worktree is another checkout of the project, so a file that exists only there does not resolve a citation. Git does not list its files, and the `find` walk skips every worktree under the root that `git worktree list` names. An orchestrator can keep dozens of worktrees under the root, and walking them made one run take minutes. Git lists no files of any other nested checkout either, unless it is a submodule.
 - The orphan and broken walks and the stamp read take a fixed number of processes, whatever the node's size. One `awk` pass over the corpus answers the orphan check for every candidate, one reads every source's citations, and one reads every doc's stamp. A line that cites a file's path also holds its basename, so the basename decides, looked up at each `.md` ending. The earlier form ran a `grep` per candidate and several processes per source and per doc: at 200 records, `timing-benchmark.sh` measured a 3,548 ms median for it against 142 ms for the batched form (macOS arm64, bash 3.2, 2026-11-27).
+- The drift check reads history once for every cited path, and asks Git about the paths that no longer exist in one batch. The earlier form ran `git log` for each citation and several processes for each backticked word.
 - `<!-- -->` comments are stripped before a file is read for citations. Header contracts live in comments and state formats by example — `memory.md`'s says `- [Title](memory/slug.md) — hook` — so a comment is a spec, not a citation, and reading one as a link invents a broken path on every node.

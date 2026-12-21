@@ -97,15 +97,28 @@ trap 'exit 143' TERM
 
 generator=$(git hash-object --no-filters -- "$self")
 
+learned_records_exist() {
+  [ -n "$(find "$1/.agent/rules/learned" -type f -name '*.md' -print -quit 2>/dev/null)" ]
+}
+
+# In a generated node with no record left, an aggregate this script wrote is
+# still derived: read as a source, it would keep the last retired rule binding.
+# The record directory may be gone as well, since Git tracks no empty one.
+# Without the generated marker, or in manual mode, learned.md is a source.
 learned_dir_active() {
   lda_dir="$1/.agent/rules/learned"
-  [ -d "$lda_dir" ] && [ ! -L "$lda_dir" ] || return 1
-  [ -n "$(find "$lda_dir" -type f -name '*.md' -print -quit 2>/dev/null)" ]
+  [ ! -L "$lda_dir" ] || return 1
+  ! learned_records_exist "$1" || return 0
+  lda_mode=$(grep -m1 '^  indexes:' "$1/.agent/purpose.md" 2>/dev/null || true)
+  printf '%s\n' "$lda_mode" | grep -qE '^  indexes:[[:space:]]*generated([[:space:]]|$)' || return 1
+  lda_marker=${learned_header##*$'\n'}
+  grep -qxF -- "$lda_marker" "$1/.agent/rules/learned.md" 2>/dev/null
 }
 
 learned_aggregate_content() {
   la_root="$1"
   printf '%s\n\n' "$learned_header"
+  [ -d "$la_root/.agent/rules/learned" ] || return 0
   find "$la_root/.agent/rules/learned" -type f -name '*.md' | sort \
     | while IFS= read -r la_file; do
         cat "$la_file"
@@ -342,6 +355,7 @@ entry_bytes=$(wc -c <"$entry_tmp")
 [ "$entry_bytes" -le "$budget" ] || fallback 'entry exceeds page budget'
 
 agg_tmp=''
+agg_kept=''
 if learned_dir_active "$root"; then
   agg_want=$(learned_aggregate_content "$root")
   agg_have=''
@@ -350,6 +364,15 @@ if learned_dir_active "$root"; then
   fi
   if [ "$agg_want" != "$agg_have" ]; then
     [ ! -d "$learned_agg" ] || fallback 'learned aggregate path is a directory'
+    # Records lost by accident look like retired ones, and this file can be
+    # the only place that still holds their text.
+    if ! learned_records_exist "$root" && [ -n "$agg_have" ]; then
+      [ -f "$self_dir/runtime.sh" ] || fallback 'runtime.sh is missing, so the learned rules cannot be archived before they are cleared'
+      # shellcheck source=runtime.sh
+      . "$self_dir/runtime.sh"
+      agg_kept=$(da_keep_replaced "$root/.agent" learned "$learned_agg") \
+        || fallback 'could not archive the learned rules before clearing them; check that .agent/archive/ is writable'
+    fi
     agg_tmp=$(mktemp "$root/.agent/rules/.learned.XXXXXXXX")
     printf '%s\n' "$agg_want" >"$agg_tmp"
   fi
@@ -362,6 +385,7 @@ entry_tmp=''
 if [ -n "$agg_tmp" ]; then
   mv -f "$agg_tmp" "$learned_agg"
   agg_tmp=''
+  [ -z "$agg_kept" ] || printf 'index.sh: no learned record is left, so it cleared rules/learned.md and kept a copy at %s. If the rules were not retired, add them again with learn.sh new.\n' "$agg_kept" >&2
 fi
 new_gen="$gen"
 gen=''

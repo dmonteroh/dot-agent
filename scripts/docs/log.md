@@ -6,7 +6,7 @@ Appends one session-log entry per `session-log.md`'s header contract. It stamps 
 Usage: log.sh [--print-entry] --tool <name, no parentheses> --area <name, no parentheses> --verify <pass|fail|n/a> --summary "…" [--session <id>] [root]
 ```
 
-`root` defaults to `.` and the script appends to `<root>/.agent/session-log.md`. A linked worktree whose `.agent` has no session log of its own appends to the main checkout's (`scripts/docs/runtime.md`). Refuses to run if that file does not already exist — an uninitialized node.
+`root` defaults to `.` and the script appends to `<root>/.agent/session-log.md`. A linked worktree whose `.agent` has no session log of its own appends to the main checkout's (`scripts/docs/runtime.md`). Refuses to run if that file does not exist, except in a clone of a `track-shared` node, where the first entry creates it.
 
 ## The entry
 
@@ -22,7 +22,7 @@ A summary containing `verify:` is refused too. The entry already carries one ver
 
 Words are counted, not punctuation: a free-standing separator — an em dash, a lone hyphen — does not spend the ceiling. Separators are matched as literal bytes rather than by asking the locale what counts as a letter. That is because under a locale whose alphanumeric table covers the em dash's leading byte `0xE2`, such as ISO-8859-1 or UTF-8, `[[:alnum:]]` treats that byte as a letter and the dash spends a word. `LC_ALL=C` is not such a locale, so the bug hides there.
 
-`--print-entry` validates and renders one entry without writing. Checkpoint uses this mode for recoverable publication. Direct writes share the checkpoint lock. The script needs `runtime.sh` beside it.
+`--print-entry` validates and renders one entry without writing. Checkpoint uses this mode for recoverable publication. Direct writes share the checkpoint lock and accept `fail` or `n/a`. Publish a pass through `checkpoint.sh --checks <name>` or `checkpoint.sh --verification <receipt id>`. The script needs `runtime.sh` beside it.
 
 ## Session id
 

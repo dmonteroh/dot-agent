@@ -536,15 +536,9 @@ i58base=$(git -C "$i58src" symbolic-ref --short HEAD)
 
 i58clone="$WORK/i58-clone"
 git clone -q "$i58src" "$i58clone"
-[ ! -e "$i58clone/.agent/scripts/index.sh" ] \
-  && pass "clone: a fresh clone of a track-shared node starts without index.sh (gitignored)" \
-  || fail "clone: a fresh clone of a track-shared node starts without index.sh (gitignored)"
-"$NODE" update "$i58clone" >"$WORK/i58-clone-update.out" 2>&1
-rc=$?
-[ "$rc" -eq 0 ] && pass "clone: node.sh update exits 0" || fail "clone: node.sh update exits 0 (rc=$rc)"
 [ -x "$i58clone/.agent/scripts/index.sh" ] \
-  && pass "clone: node.sh update obtains index.sh" \
-  || fail "clone: node.sh update obtains index.sh"
+  && pass "clone: a fresh clone of a track-shared node carries index.sh" \
+  || fail "clone: a fresh clone of a track-shared node carries index.sh"
 "$i58clone/.agent/scripts/index.sh" ensure --root "$i58clone" >"$WORK/i58-clone-ensure.out" 2>"$WORK/i58-clone-ensure.err"
 rc=$?
 [ "$rc" -eq 0 ] && [ -f "$i58clone/.agent/indexes/current.md" ] \
@@ -553,15 +547,9 @@ rc=$?
 
 i58wt="$WORK/i58-worktree"
 git -C "$i58src" worktree add -q -b i58-branch "$i58wt" "$i58base"
-[ ! -e "$i58wt/.agent/scripts/index.sh" ] \
-  && pass "worktree: a fresh worktree of a track-shared node starts without index.sh (gitignored)" \
-  || fail "worktree: a fresh worktree of a track-shared node starts without index.sh (gitignored)"
-"$NODE" update "$i58wt" >"$WORK/i58-wt-update.out" 2>&1
-rc=$?
-[ "$rc" -eq 0 ] && pass "worktree: node.sh update exits 0" || fail "worktree: node.sh update exits 0 (rc=$rc)"
 [ -x "$i58wt/.agent/scripts/index.sh" ] \
-  && pass "worktree: node.sh update obtains index.sh" \
-  || fail "worktree: node.sh update obtains index.sh"
+  && pass "worktree: a fresh worktree of a track-shared node carries index.sh" \
+  || fail "worktree: a fresh worktree of a track-shared node carries index.sh"
 "$i58wt/.agent/scripts/index.sh" ensure --root "$i58wt" >"$WORK/i58-wt-ensure.out" 2>"$WORK/i58-wt-ensure.err"
 rc=$?
 [ "$rc" -eq 0 ] && [ -f "$i58wt/.agent/indexes/current.md" ] \
@@ -1054,7 +1042,7 @@ grep -q '^- rule ' "$r61zero/.agent/migration-inventory.md" \
   && fail "zero-bullet rules/learned.md: the inventory carries no rule line" \
   || pass "zero-bullet rules/learned.md: the inventory carries no rule line"
 
-sed -n '1,/^case "\$cmd" in/p' "$NODE" | sed '$d' >"$WORK/node-funcs.sh"
+sed -n '1,/^case "\$cmd" in/p' "$NODE" | sed -e '$d' -e '/^\. "\$selfdir\/runtime\.sh"/d' >"$WORK/node-funcs.sh"
 
 r61mintdir="$WORK/r61-mint-retry"
 mkdir -p "$r61mintdir"
@@ -1627,9 +1615,9 @@ grep -q '^BUILT$' "$WORK/rs67.cold.err" \
 
 "$rs67/.agent/scripts/status.sh" --load "$rs67" >"$WORK/rs67.load.out" 2>&1
 grep -qF "Index pages: open every page listed here before the work." "$WORK/rs67.load.out" \
-  && [ "$(grep '^READ: ' "$WORK/rs67.load.out")" = "$(grep '^READ: ' "$rs67/.agent/indexes/current.md")" ] \
-  && pass "read set: --load lists the index entry file's pages in generated mode" \
-  || fail "read set: --load lists the index entry file's pages in generated mode"
+  && [ "$(grep '^READ: ' "$WORK/rs67.load.out")" = "$(grep '^READ: .*/rules-' "$rs67/.agent/indexes/current.md")" ] \
+  && pass "read set: --load lists the index entry file's rule pages in generated mode" \
+  || fail "read set: --load lists the index entry file's rule pages in generated mode"
 grep -qF '==== .agent/purpose.md ====' "$WORK/rs67.load.out" \
   && pass "read set: --load prints purpose.md under a marker in generated mode" \
   || fail "read set: --load prints purpose.md under a marker in generated mode"
@@ -1722,7 +1710,7 @@ grep -qF "Do not open this file with a tool when its content is already present 
 grep -qF "compaction" "$tplgen67" || missing67="$missing67 compaction-rerun"
 grep -qF "branch switch" "$tplgen67" || missing67="$missing67 branch-switch-rerun"
 grep -qF "opened only to edit it, to check its provenance, or to resolve a concrete uncertainty" "$tplgen67" || missing67="$missing67 rule-source"
-grep -qF "the catalog, read whole" "$tplgen67" || missing67="$missing67 routes-catalog"
+grep -qF "docs.sh route --query" "$tplgen67" || missing67="$missing67 topic-routing"
 grep -qF "read \`.agent/rules/\` and \`.agent/docs/architecture.md\` directly and carry on" "$tplgen67" || missing67="$missing67 fallback"
 [ -z "$missing67" ] && pass "template: the generated entry point carries its timing, routing, and fallback phrases" || fail "template: the generated entry point carries its timing, routing, and fallback phrases (missing:$missing67)"
 

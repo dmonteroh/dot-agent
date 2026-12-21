@@ -12,7 +12,7 @@ usage() {
 Usage: checkpoint.sh --tool NAME --area NAME --summary TEXT
        [--checks CHECK[,CHECK...]] [--verification ID[,ID...]]
        [--verify fail|n/a] [--base REF] [--node-only] [--policy strict|completion]
-       [--session ID] [ROOT]
+       [--session ID] [--timings] [ROOT]
 
 Situation                                          Flags
 Product files changed, not committed               --checks <name>
@@ -30,11 +30,14 @@ Work is reviewed from the last recorded checkpoint. --base overrides that.
 strict blocks every status finding. completion defers advisory maintenance.
 A rerun over recorded content writes no second log entry.
 --session passes a runtime adapter's session id to log.sh, which stamps it.
+--timings prints phase durations on stderr without changing the log or receipts.
 EOF
 }
 
 root=.; base=""; policy=""; tool=""; area=""; summary=""; session=""
 checks=""; receipts=""; requested_verify=""; node_only=0
+timings=0
+timing_args=()
 failed_checks=""; uncounted=""; unread=""; empty=""; moved=""
 lock=""; content_out=""; node=""; status_out=""; status_err=""; publish=""; prepare=""
 cleanup() {
@@ -43,7 +46,7 @@ cleanup() {
   [ -z "$status_out" ] || rm -f -- "$status_out"
   [ -z "$status_err" ] || rm -f -- "$status_err"
   if [ -n "$prepare" ]; then
-    rm -f -- "$prepare/before" "$prepare/after" "$prepare/fingerprint" "$prepare/head" "$prepare/node" "$prepare/log"
+    rm -f -- "$prepare/before" "$prepare/after" "$prepare/fingerprint" "$prepare/head" "$prepare/node" "$prepare/log" "$prepare/evidence"
     rmdir "$prepare" 2>/dev/null || true
   fi
   [ -z "$lock" ] || da_unlock "$lock"
@@ -66,6 +69,7 @@ while [ "$#" -gt 0 ]; do
     --help|-h) usage; exit 0 ;;
     --version) echo 'dot-agent checkpoint 6.3'; exit 0 ;;
     --node-only) node_only=1; shift ;;
+    --timings) timings=1; timing_args=(--timings); shift ;;
     --*) refuse "unknown flag: $1" 'Run checkpoint.sh --help for the flags it takes' ;;
     *) root=$1; shift ;;
   esac
@@ -109,6 +113,7 @@ state=$(da_state_dir "$root") || exit 1
 lock="$state/checkpoint.lock"
 da_lock_wait "$lock" || { lock=""; exit 1; }
 log="$home/.agent/session-log.md"
+[ -f "$log" ] || da_make_private "$home/.agent" session-log.md || :
 [ -f "$log" ] && [ ! -L "$log" ] || refuse '.agent/session-log.md must be a regular initialized file' 'Restore it, or create the node with node.sh init, then run this call again'
 pending="$state/checkpoint.pending"
 last="$state/checkpoint.last"
@@ -171,10 +176,11 @@ replace_state() {
   cp -- "$1" "$2.tmp.$$" && mv -f -- "$2.tmp.$$" "$2" || refuse 'the entry is logged but its commit could not be recorded' 'Check that .agent/.state is writable. Do not log this work again'
 }
 record_last() {
-  printf '%s\n' "$1" >"$last.tmp.$$" && mv -f -- "$last.tmp.$$" "$last" || refuse 'the entry is logged but its identity could not be recorded' 'Check that .agent/.state is writable. Do not log this work again'
+  { printf '%s\n' "$1" && { [ ! -f "$pending/evidence" ] || cat "$pending/evidence"; }; } >"$last.tmp.$$" \
+    && mv -f -- "$last.tmp.$$" "$last" || refuse 'the entry is logged but its evidence could not be recorded' 'Check that .agent/.state is writable. Do not log this work again'
 }
 clear_pending() {
-  rm -f -- "$pending/before" "$pending/after" "$pending/fingerprint" "$pending/head" "$pending/node" "$pending/log"
+  rm -f -- "$pending/before" "$pending/after" "$pending/fingerprint" "$pending/head" "$pending/node" "$pending/log" "$pending/evidence"
   rmdir "$pending" || refuse 'the entry is logged but .agent/.state/checkpoint.pending holds unexpected files' 'Inspect that folder and remove it. Do not log this work again'
 }
 publish_log() {
@@ -191,6 +197,9 @@ if [ -e "$pending" ]; then
   for part in before after fingerprint log; do
     [ -f "$pending/$part" ] && [ ! -L "$pending/$part" ] || refuse 'the checkpoint recovery record is incomplete' 'Compare .agent/.state/checkpoint.pending/log with .agent/session-log.md and remove the pending folder. Run this call again only if the entry is not in the session log'
   done
+  if [ -e "$pending/evidence" ] || [ -L "$pending/evidence" ]; then
+    [ -f "$pending/evidence" ] && [ ! -L "$pending/evidence" ] || refuse 'checkpoint recovery evidence is not a plain file' 'Inspect .agent/.state/checkpoint.pending before retrying'
+  fi
   pending_before=$(cat "$pending/before")
   pending_after=$(cat "$pending/after")
   pending_fingerprint=$(cat "$pending/fingerprint")
@@ -219,7 +228,7 @@ if [ "$is_git" -eq 1 ]; then
   fi
 fi
 content_out=$(mktemp "${TMPDIR:-/tmp}/checkpoint-content.XXXXXX") || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
-fingerprint=$(da_fingerprint "$root" "$content_out") || refuse 'could not fingerprint the current inputs' 'Fix what the lines above name, then run this call again'
+fingerprint=$(da_timed "$timings" checkpoint.start da_fingerprint "$root" "$content_out") || refuse 'could not fingerprint the current inputs' 'Fix what the lines above name, then run this call again'
 # What the review below reads. The mark records these, so a file written while
 # the checkpoint runs is still new to the next one.
 start_content=$(cat "$content_out")
@@ -231,7 +240,8 @@ if [ "$is_git" -eq 1 ]; then
 fi
 node=$start_node
 identity=$(identify) || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
-last_identity=$(cat "$last" 2>/dev/null)
+last_identity=""
+[ ! -f "$last" ] || IFS= read -r last_identity <"$last"
 # A --node-only entry reviewed no commit, so it answers only --node-only.
 if [ "$last_identity" = "$identity" ] || { [ "$node_only" -eq 1 ] && [ "$last_identity" = "$identity node-only" ]; }; then
   echo 'checkpoint.sh: unchanged; this content is already recorded'
@@ -285,6 +295,21 @@ if [ -z "$base" ] && [ "$is_git" -eq 1 ]; then
   fi
 fi
 
+check_set() {
+  local data header line
+  data=$(bash "$scripts/verify.sh" check-set "$receipts" --root "$root" "$@") || return 1
+  header=${data%%$'\n'*}
+  case "$header" in
+    snapshot$'\t'*) snapshot=${header#*$'\t'} ;;
+    *) return 1 ;;
+  esac
+  case "$snapshot" in -) ;; *[!0-9a-f]*|"") return 1 ;; esac
+  records=()
+  if [ "$data" != "$header" ]; then
+    while IFS= read -r line; do records+=("$line"); done <<<"${data#*$'\n'}"
+  fi
+}
+
 # With both flags, a current receipt answers only for the check it records,
 # and a named check with no current receipt runs. Refusing the pair cost a
 # session one call each time it added a failed check's receipt to its last call.
@@ -292,17 +317,16 @@ if [ -n "$checks" ] && [ -n "$receipts" ]; then
   case "$checks" in ,*|*,|*,,*) refuse '--checks holds an empty name' 'Pass check names separated by single commas' ;; esac
   case "$receipts" in ,*|*,|*,,*) refuse '--verification holds an empty receipt id' 'Pass receipt ids separated by single commas' ;; esac
   IFS=',' read -r -a given_checks <<<"$checks"
-  IFS=',' read -r -a given_receipts <<<"$receipts"
+  da_timed "$timings" checkpoint.reuse check_set --current-only || refuse 'could not inspect the supplied receipts' 'Run the checks again with --checks alone'
+  supplied=$receipts
   covered=","; receipts=""; checks=""; reused=""
-  for receipt in "${given_receipts[@]}"; do
-    if record=$(bash "$scripts/verify.sh" check "$receipt" --root "$root" 2>/dev/null); then
-      IFS=$'\t' read -r _ _ _ covered_check _ <<<"$record"
-      covered="$covered$covered_check,"
-      receipts="${receipts:+$receipts,}$receipt"
-    else
-      echo 'checkpoint.sh: a receipt that is missing or stale was left out'
-    fi
+  for record in ${records[@]+"${records[@]}"}; do
+    IFS=$'\t' read -r tag receipt _ covered_check _ <<<"$record"
+    [ "$tag" = receipt ] && [ -n "$covered_check" ] || refuse 'verify.sh returned an invalid result record' 'Run the check again with --checks alone'
+    covered="$covered$covered_check,"
+    receipts="${receipts:+$receipts,}$receipt"
   done
+  [ "$supplied" = "$receipts" ] || echo 'checkpoint.sh: a receipt that is missing or stale was left out'
   for check_name in "${given_checks[@]}"; do
     case "$covered" in
       *",$check_name,"*) reused="${reused:+$reused, }$check_name" ;;
@@ -323,13 +347,14 @@ fi
 if [ "$is_git" -eq 1 ] && [ "$node_only" -eq 0 ]; then
   review_args=(--root "$root")
   [ -z "$base" ] || review_args+=(--base "$base")
-  bash "$scripts/review.sh" "${review_args[@]}" || refuse 'diff review blocked or could not run, so no log entry was written' 'Fix each blocking line above. If the diff is the wrong range, pass the commit before your work with --base. Then run this call again'
+  da_timed "$timings" checkpoint.review bash "$scripts/review.sh" "${review_args[@]}" || refuse 'diff review blocked or could not run, so no log entry was written' 'Fix each blocking line above. If the diff is the wrong range, pass the commit before your work with --base. Then run this call again'
 else
   echo 'REVIEW: DIFF_UNAVAILABLE node-only or non-Git work; no product diff inspected'
 fi
 status_out=$(mktemp "${TMPDIR:-/tmp}/checkpoint-status.XXXXXX") || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
 status_err=$(mktemp "${TMPDIR:-/tmp}/checkpoint-status.XXXXXX") || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
-bash "$scripts/status.sh" --format tsv "$root" >"$status_out" 2>"$status_err"
+inspect_status() { bash "$scripts/status.sh" --format tsv "$root" >"$status_out" 2>"$status_err"; }
+da_timed "$timings" checkpoint.status inspect_status
 status_rc=$?
 if [ "$status_rc" -ne 0 ] || [ -s "$status_err" ]; then
   head -c 1000 "$status_err" >&2
@@ -356,25 +381,30 @@ if [ "$blocked" -ne 0 ]; then
 fi
 
 verify="$requested_verify"
+new_receipts=""
+evidence=""
 if [ -n "$checks" ]; then
   case "$checks" in ,*|*,|*,,*) refuse '--checks holds an empty name' 'Pass check names separated by single commas' ;; esac
   IFS=',' read -r -a check_names <<<"$checks"
   # Every check's output lands in this one tool result, and verify.sh sizes
   # its limit for a whole result, so each check gets an equal share of it.
   for check_name in "${check_names[@]}"; do
-    result=$(bash "$scripts/verify.sh" run "$check_name" --root "$root" --output-share "${#check_names[@]}")
+    result=$(bash "$scripts/verify.sh" run "$check_name" --root "$root" --output-share "${#check_names[@]}" ${timing_args[@]+"${timing_args[@]}"})
     run_rc=$?
     IFS=$'\t' read -r tag receipt outcome recorded_check command_exit count extra <<<"$result"
     [ "$tag" = receipt ] && [ -n "$receipt" ] && [ -z "${extra:-}" ] || refuse "verification did not produce a receipt (exit $run_rc), so no log entry was written" 'Fix what the lines above report, or pass a check name that .agent/scripts/checks.sh defines, then run this call again'
     receipts="${receipts:+$receipts,}$receipt"
+    new_receipts="${new_receipts:+$new_receipts,}$receipt"
   done
 fi
 if [ -n "$receipts" ]; then
   verify=pass
   case "$receipts" in ,*|*,|*,,*) refuse '--verification holds an empty receipt id' 'Pass receipt ids separated by single commas' ;; esac
   IFS=',' read -r -a receipt_ids <<<"$receipts"
-  for receipt in "${receipt_ids[@]}"; do
-    result=$(bash "$scripts/verify.sh" check "$receipt" --root "$root") || refuse 'the verification receipt is missing, invalid, or stale' 'Run the check again with --checks <name>'
+  da_timed "$timings" checkpoint.validate check_set && [ "${#records[@]}" -eq "${#receipt_ids[@]}" ] || refuse 'the verification receipt is missing, invalid, or stale' 'Run the check again with --checks <name>'
+  for i in "${!receipt_ids[@]}"; do
+    receipt=${receipt_ids[$i]}
+    result=${records[$i]}
     IFS=$'\t' read -r tag returned_id outcome recorded_check command_exit count extra <<<"$result"
     [ "$tag" = receipt ] && [ "$returned_id" = "$receipt" ] && [ -z "${extra:-}" ] || refuse 'verify.sh returned an invalid result record' 'Run the check again with --checks <name>'
     case "$outcome" in pass) ;; fail|inconclusive) verify=fail ;; *) refuse 'verify.sh returned an unknown outcome' 'Run the check again with --checks <name>' ;; esac
@@ -391,6 +421,11 @@ if [ -n "$receipts" ]; then
       failed_checks="${failed_checks:+$failed_checks, }$recorded_check"
     fi
     printf 'VERIFY: %s %s exit=%s tests=%s receipt=%s\n' "$recorded_check" "$outcome" "$command_exit" "$count" "$receipt"
+    case ",$new_receipts," in
+      *,"$receipt",*) origin=run ;;
+      *) origin=reused ;;
+    esac
+    evidence="$evidence$(printf '\n%s\t%s' "$origin" "$result")"
   done
   if [ "$requested_verify" = pass ] && [ "$verify" != pass ]; then refuse 'the receipt does not support --verify pass' 'Fix the failure and run this call again with --checks <name>, or record the failure with --verify fail'; fi
   if [ "$verify" != pass ] && [ "$requested_verify" != fail ]; then
@@ -412,19 +447,22 @@ indexes=$(sed -n 's/^  indexes:[[:space:]]*\([a-z]*\).*/\1/p' "$home/.agent/purp
 if [ "$indexes" = generated ]; then
   echo '== cache refresh'
   if [ -f "$scripts/index.sh" ]; then
-    bash "$scripts/index.sh" ensure --root "$home" >/dev/null || printf '%s\n' 'checkpoint.sh: cache refresh failed; read .agent/rules/ and .agent/docs/ directly' >&2
+    da_timed "$timings" checkpoint.index bash "$scripts/index.sh" ensure --root "$home" >/dev/null || printf '%s\n' 'checkpoint.sh: cache refresh failed; read .agent/rules/ and .agent/docs/ directly' >&2
   else
     printf '%s\n' 'checkpoint.sh: index.sh is missing; read .agent/rules/ and .agent/docs/ directly' >&2
   fi
 fi
 
 entry=$(bash "$scripts/log.sh" --print-entry --tool "$tool" --area "$area" --verify "$verify" --summary "$summary" ${log_session[@]+"${log_session[@]}"} "$root") || exit 1
+snapshot=-
 if [ -n "$receipts" ]; then
-  for receipt in "${receipt_ids[@]}"; do
-    bash "$scripts/verify.sh" check "$receipt" --root "$root" >/dev/null || refuse 'the inputs changed before logging' 'Run the check again with --checks <name>'
-  done
+  da_timed "$timings" checkpoint.publish check_set && [ "${#records[@]}" -eq "${#receipt_ids[@]}" ] || refuse 'the inputs changed before logging' 'Run the check again with --checks <name>'
 fi
-fingerprint=$(da_fingerprint "$root") || refuse 'could not fingerprint the completed change' 'Fix what the lines above name, then run this call again'
+if [ "$snapshot" != - ] && [ "$is_git" -eq 1 ] && [ -z "${DA_CHECK_DRIVER-}${DA_VERIFY_CONFIG-}" ]; then
+  fingerprint=$snapshot
+else
+  fingerprint=$(da_timed "$timings" checkpoint.finish da_fingerprint "$root") || refuse 'could not fingerprint the completed change' 'Fix what the lines above name, then run this call again'
+fi
 [ "$is_git" -eq 0 ] || node=$(node_digest) || refuse 'could not read the ignored node files' 'Make the files under .agent readable, then run this call again'
 identity=$(identify) || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
 [ "$node_only" -eq 0 ] || identity="$identity node-only"
@@ -435,6 +473,7 @@ pending_after=$(hash_file "$prepare/log") || refuse 'could not prepare the check
 printf '%s\n' "$pending_before" >"$prepare/before" || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
 printf '%s\n' "$pending_after" >"$prepare/after" || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
 printf '%s\n' "$identity" >"$prepare/fingerprint" || refuse 'could not prepare the checkpoint' 'Check that the disk and the temporary folder are writable, then run this call again'
+printf 'entry\t%s%s\n' "$entry" "$evidence" >"$prepare/evidence" || refuse 'could not prepare checkpoint evidence' 'Check that .agent/.state is writable, then run this call again'
 if [ "$is_git" -eq 1 ]; then
   # --node-only reviews no commit, so it leaves the mark where it was.
   if [ "$node_only" -eq 0 ]; then

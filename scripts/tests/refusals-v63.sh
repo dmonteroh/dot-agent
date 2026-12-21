@@ -80,7 +80,7 @@ lock="$node/.agent/.state/checkpoint.lock"
 mkdir -p "$node/.agent/.state"
 da_lock "$lock"
 export DA_LOCK_WAIT_SECONDS=0
-last_line 'Wait for it and run this call again' bash "$s/log.sh" --tool t --area a --verify pass --summary x "$node"
+last_line 'Wait for it and run this call again' bash "$s/log.sh" --tool t --area a --verify n/a --summary x "$node"
 da_unlock "$lock"
 
 help=$(bash "$s/checkpoint.sh" --help)

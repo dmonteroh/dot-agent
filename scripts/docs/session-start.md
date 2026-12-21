@@ -46,7 +46,7 @@ A harness can still run the main checkout's hook in a worktree it makes, as Clau
 
 ## What a team sees
 
-- **Claude Code.** In a tracked mode the hook arrives with `git pull`. It does nothing until that developer's checkout has the node's scripts: `track-shared` keeps `scripts/` out of git, so each developer runs `node.sh update` once, as before. Project hooks run after the developer trusts the folder, the same trust project settings already need.
+- **Claude Code.** In a tracked mode the hook arrives with `git pull`. The node's scripts arrive with it, so nobody runs `node.sh update` to turn it on. Project hooks run after the developer trusts the folder, the same trust project settings already need.
 - **Codex.** Codex runs a project hook only in a trusted project, and only after the developer approves that exact hook definition with `/hooks`. The approval is per checkout path, so a new clone or worktree asks again. Until approved, Codex warns at startup, skips the hook, and the entry point loads the node.
 - **Hook definitions are frozen.** Codex asks again whenever a definition changes. The commands therefore call a fixed script path with fixed arguments. Updating dot-agent replaces the script, not the definition, and asks nobody to approve anything. v6.3 changed each definition once, to find the node from a worktree with none: `node.sh update` rewrites it, and Codex asks for approval again.
 - **Policy switches win.** `disableAllHooks`, Claude Code's managed `allowManagedHooksOnly`, or Codex's `[features] hooks = false` turn the hook off. The entry point still loads the node.

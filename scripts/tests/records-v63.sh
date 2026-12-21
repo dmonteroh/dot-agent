@@ -168,6 +168,39 @@ bounded=$("$here/scripts/memory.sh" lookup --query refund --limit 3 "$node" 2>"$
 printf '%s\n' "$bounded" | awk -F '\t' 'NF!=4 || $2 !~ /^\.agent\// || length($4)>240 {bad=1} END{exit bad}' && ok 'lookup returns bounded paths, versions, and excerpts' || bad 'lookup returns bounded paths, versions, and excerpts'
 grep -Eq 'lookup showed 3 of [4-9][0-9]* matches; rerun with --limit [4-9][0-9]*' "$bounded_err" && ok 'bounded lookup reports shown and total counts with a follow-up limit' || bad 'bounded lookup reports shown and total counts with a follow-up limit'
 
+printf 'mercury planet\n' >"$node/.agent/memory/aaa.md"
+printf 'mercury orbit\n' >"$node/.agent/memory/zzz.md"
+pair=$("$here/scripts/memory.sh" lookup --query 'mercury orbit' --limit 2 "$node")
+expected=$(printf 'exact\t.agent/memory/zzz.md\t%s\tmercury orbit\noverlap\t.agent/memory/aaa.md\t%s\tmercury planet' \
+  "$(printf 'mercury orbit\n' | git hash-object --stdin)" "$(printf 'mercury planet\n' | git hash-object --stdin)")
+[ "$pair" = "$expected" ] && ok 'lookup keeps versions aligned when an exact hit outranks earlier overlaps' || bad 'lookup reordered versions or lost the exact hit'
+
+ranked="$tmp/ranked"
+mkdir -p "$ranked/.agent/memory" "$ranked/.agent/rules"
+printf '# Purpose\n' >"$ranked/.agent/purpose.md"
+printf '# Memory\n' >"$ranked/.agent/memory.md"
+for x in {10..40}; do
+  printf -- '---\ndate: 2026-01-01\nscope: project\ntype: fact\n---\n\nThe audit of vendor %s closed.\n' "$x" >"$ranked/.agent/memory/a-$x.md"
+done
+printf -- '---\ndate: 2026-01-01\nscope: project\ntype: fact\n---\n\nBackup retention is 30 days.\nIncident reports use Finnish language for the audit trail.\n' >"$ranked/.agent/memory/z-wording.md"
+best=$("$here/scripts/memory.sh" lookup --query 'incident language audits' "$ranked" 2>/dev/null | head -n 1 | cut -f2,4)
+[ "$best" = ".agent/memory/z-wording.md	Incident reports use Finnish language for the audit trail." ] \
+  && ok 'lookup puts the fact matching the most words first and quotes its matching line' || bad "lookup puts the fact matching the most words first and quotes its matching line: $best"
+best=$("$here/scripts/memory.sh" lookup --query 'how long do we keep backups' "$ranked" 2>/dev/null | cut -f2,4)
+[ "$best" = ".agent/memory/z-wording.md	Backup retention is 30 days." ] \
+  && ok 'lookup matches a word through its ending' || bad "lookup matches a word through its ending: $best"
+[ -z "$("$here/scripts/memory.sh" lookup --query 'project scope' "$ranked" 2>/dev/null)" ] \
+  && ok 'lookup does not match a fact on its frontmatter' || bad 'lookup does not match a fact on its frontmatter'
+printf -- '---\ndate: 2026-01-01\n---\n\nDo not release on Friday, it is not supported.\n' >"$ranked/.agent/memory/b-friday.md"
+printf 'CHANGELOG.md holds the notes for customers.\n' >"$ranked/.agent/memory/c-changelog.md"
+best=$("$here/scripts/memory.sh" lookup --query 'noted' "$ranked" 2>/dev/null | cut -f2)
+[ "$best" = .agent/memory/c-changelog.md ] && ok 'an ending never turns one word into another' || bad "an ending never turns one word into another: $best"
+"$here/scripts/memory.sh" new --slug timeout --title Timeout --hook sessions --fact 'The session timeout is 30 minutes.' "$ranked" >/dev/null
+near=$("$here/scripts/memory.sh" new --slug expiry --title Expiry --hook expiry --fact 'Session timeouts are 10 minutes.' "$ranked")
+printf '%s\n' "$near" | grep -qxF 'NEAR: memory/timeout.md says: The session timeout is 30 minutes.' && [ "$(printf '%s\n' "$near" | grep -c 'says:')" -eq 1 ] \
+  && printf '%s\n' "$near" | tail -n 1 | grep -q '^written	expiry	' \
+  && ok 'new names the existing fact its text resembles and still writes' || bad "new names the existing fact its text resembles and still writes: $near"
+
 separator_memory="$node/.agent/memory/separator-body.md"
 printf '\034.agent/memory/fabricated.md\n' >"$separator_memory"
 printf '%s\n' 'unique separator needle' >>"$separator_memory"
@@ -364,6 +397,52 @@ printf '%s\n' entry >"$names_node/src/entry.ts"
 assert_file_has "$names_node/.agent/docs/names-catalog.md" '| `events$` | `src/entry.ts` | dollar name work |' 'catalog accepts a catalog name containing $'
 "$here/scripts/docs.sh" catalog --catalog names-catalog --name 'Human Block' --path src/entry.ts --when 'human block work' "$names_node" >/dev/null
 assert_file_has "$names_node/.agent/docs/names-catalog.md" '| `Human Block` | `src/entry.ts` | human block work |' 'catalog accepts a human-readable block name with spaces'
+
+# A rewrite or a retirement keeps the old text in the archive, byte for byte,
+# and that copy never counts as a place the node still holds a name.
+keep="$tmp/keep"
+mkdir -p "$keep/.agent/rules/learned" "$keep/.agent/memory"
+printf '%s\n' '# Purpose' '  indexes: manual' >"$keep/.agent/purpose.md"
+printf '%s\n' '# Contract' >"$keep/.agent/rules/contract.md"
+printf '%s\n' '# Memory' >"$keep/.agent/memory.md"
+only_copy() { # kind, expected file: the one archived copy of that kind holds the expected bytes
+  set -- "$2" "$keep/.agent/archive/replaced/$1"/*.md
+  [ "$#" -eq 2 ] && cmp -s "$1" "$2"
+}
+"$here/scripts/memory.sh" new --slug owner --title Owner --hook 'ownership' --fact 'The platform group owns refundPayment and deploys after lunch.' "$keep" >/dev/null
+cp "$keep/.agent/memory/owner.md" "$tmp/owner.v1"
+"$here/scripts/memory.sh" supersede --slug owner --fact 'The billing group owns refundPayment.' "$keep" >"$tmp/keep.out"
+only_copy memory "$tmp/owner.v1" && ok 'supersede keeps the replaced fact in the archive' || bad 'supersede keeps the replaced fact in the archive'
+kept=$(sed -n 's/.* kept the old text at \([^ ]*\.md\)\..*/\1/p' "$tmp/keep.out")
+[ -n "$kept" ] && cmp -s "$tmp/owner.v1" "$keep/$kept" && ok 'supersede names the archived copy' || bad 'supersede names the archived copy'
+if "$here/scripts/memory.sh" supersede --slug owner --fact 'The billing group owns it.' "$keep" >/dev/null 2>"$tmp/keep.err"; then status=0; else status=$?; fi
+[ "$status" -eq 1 ] && grep -qF 'would drop refundPayment' "$tmp/keep.err" && ok 'an archived copy does not let a later supersede drop a name' || bad 'an archived copy does not let a later supersede drop a name'
+
+printf '%s\n' '- [2026-01-01] Paint the kerb before launch.' >"$tmp/rule.v1"
+printf '%s\n' '- [2026-01-02] Paint every kerb the day before launch.' >"$tmp/rule.v2"
+cp "$tmp/rule.v1" "$keep/.agent/rules/learned/dddddddddddd.md"
+"$here/scripts/learn.sh" revise dddddddddddd --file "$tmp/rule.v2" --expected "$(git hash-object --no-filters -- "$tmp/rule.v1")" "$keep" >/dev/null 2>&1
+only_copy learned "$tmp/rule.v1" && ok 'revise keeps the replaced rule in the archive' || bad 'revise keeps the replaced rule in the archive'
+rm -rf "$keep/.agent/archive/replaced/learned"
+"$here/scripts/learn.sh" retire dddddddddddd --expected "$(git hash-object --no-filters -- "$tmp/rule.v2")" --enforced-by .agent/rules/contract.md "$keep" >/dev/null 2>&1
+only_copy learned "$tmp/rule.v2" && ok 'retire keeps the removed rule in the archive' || bad 'retire keeps the removed rule in the archive'
+
+# With no room for the copy, each writer refuses and changes nothing.
+rm -rf "$keep/.agent/archive" && : >"$keep/.agent/archive"
+cp "$keep/.agent/memory/owner.md" "$tmp/owner.before"
+cp "$tmp/rule.v2" "$keep/.agent/rules/learned/dddddddddddd.md"
+rule_version=$(git hash-object --no-filters -- "$tmp/rule.v2")
+for writer in supersede revise retire; do
+  case "$writer" in
+  supersede) set -- memory.sh supersede --slug owner --fact 'Nobody owns refundPayment.' ;;
+  revise) set -- learn.sh revise dddddddddddd --file "$tmp/rule.v1" --expected "$rule_version" ;;
+  retire) set -- learn.sh retire dddddddddddd --expected "$rule_version" --enforced-by .agent/rules/contract.md ;;
+  esac
+  script=$1; shift
+  if "$here/scripts/$script" "$@" "$keep" >/dev/null 2>"$tmp/keep.err"; then status=0; else status=$?; fi
+  [ "$status" -ne 0 ] && grep -qF 'in the archive' "$tmp/keep.err" && cmp -s "$tmp/owner.before" "$keep/.agent/memory/owner.md" && cmp -s "$tmp/rule.v2" "$keep/.agent/rules/learned/dddddddddddd.md" \
+    && ok "$writer refuses when the old text cannot be archived" || bad "$writer refuses when the old text cannot be archived"
+done
 
 printf '1..%d\n' "$n"
 [ "$failed" -eq 0 ]

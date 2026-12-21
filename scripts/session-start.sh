@@ -63,7 +63,7 @@ fi
 worktree=""
 if [ -n "$project" ]; then
   project=$(cd "$project" 2>/dev/null && pwd -P) || exit 0
-  if [ -L "$project/.agent" ] || [ -f "$project/.agent/session-log.md" ]; then
+  if [ "$project" = "$node" ] || [ -L "$project/.agent" ] || [ -f "$project/.agent/session-log.md" ]; then
     # A worker checkout may link this node in as its own.
     [ "$(cd "$project/.agent" 2>/dev/null && pwd -P)" = "$node/.agent" ] || exit 0
   else

@@ -4,6 +4,19 @@ Design evolution of the `.agent/` operating model. Each version captures the rea
 
 ---
 
+## V6.4 (unreleased)
+
+- Checkpoint review excludes Markdown and defaults to conventional test paths with code extensions.
+- Memory lookup, fingerprinting and review batch Git operations. Checkpoint validates receipts together. Add `--timings` to `verify.sh` or `checkpoint.sh` for phase times on stderr.
+- Startup includes three recent entries by default and loads generated rule pages without the routes catalog. `docs.sh route --query` ranks sections and memory facts by topic and lists catalogs. Add `--paths` for exact citations or `--explain` for match details.
+- Worker contract 3 reserves log and document writes for the orchestrator. `absorb.sh` batches worker file checks and skips main-node locks for unchanged copies.
+- In generated mode, retiring the last learned rule clears it from `rules/learned.md` and the index pages. Both kept it before.
+- `memory.sh supersede`, `learn.sh revise`, `learn.sh retire`, and `absorb.sh records` keep the text they replace in `.agent/archive/replaced/`.
+- `track-shared` nodes commit `.agent/scripts/`, so a clone loads the node with no install step. `node.sh update` adds the `.gitignore` line. `memory.sh`, `log.sh` and `checkpoint.sh` create the private files on first use.
+- The `links.sh` drift check reads history once instead of once per citation. It follows a stamp through a squash merge and no longer counts merges that only carry the stamped content.
+- `memory.sh lookup` ranks by matching words, quotes the matching line and, like `docs.sh route --query`, matches words through their endings. `memory.sh new` names existing facts that resemble the new one.
+- `docs.sh route --query` and `memory.sh lookup` also search the Markdown Git tracks in the project, with no setup.
+
 ## V6.3 (2026-11-27): Compact contracts and verified checkpoints
 
 ### What changed

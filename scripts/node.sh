@@ -8,6 +8,8 @@ SOURCE_URL="https://github.com/dmonteroh/dot-agent"
 
 selfdir=$(cd "$(dirname "$0")" && pwd)
 srcroot=$(cd "$selfdir/.." && pwd)
+# shellcheck source=runtime.sh
+. "$selfdir/runtime.sh" || exit 1
 
 V63_HELPERS=(runtime.sh verify.sh review.sh capture.sh absorb.sh session-start.sh)
 SHIPPED_SCRIPTS=(status.sh log.sh memory.sh docs.sh links.sh comments.sh checkpoint.sh index.sh learn.sh "${V63_HELPERS[@]}")
@@ -38,6 +40,43 @@ install_node_scripts() {
     }
     [ "$conf" != checks.sh ] || chmod +x "$target/$conf"
   done
+}
+
+# A track-shared .gitignore written before v6.4 ignores .agent/scripts/, so a
+# clone could not run its own bootstrap. The line goes right after .agent/*, so
+# a later project line that ignores the scripts still wins.
+share_node_scripts() { # $1 root, $2 mode
+  local gitignore="$1/.gitignore" temp still rc
+  [ "$2" = track-shared ] && [ -f "$gitignore" ] || return 0
+  [ "$(cd "$1" && pwd -P)" != "$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)" ] || return 0
+  temp="$gitignore.update.$$"
+  # Exit 3: the line is there, or no line hides the node. Git ignores a
+  # carriage return and trailing spaces, so this does too.
+  awk '
+    { line[NR] = $0; plain = $0; sub(/[ \t\r]+$/, "", plain); sub(/^!\//, "!", plain); sub(/^\//, "", plain) }
+    plain == ".agent/*" { at = NR }
+    plain == "!.agent/scripts/" || plain == "!.agent/scripts" { done = 1 }
+    END {
+      if (done || !at) exit 3
+      for (i = 1; i <= NR; i++) {
+        print line[i]
+        if (i == at) print "!.agent/scripts/" (line[i] ~ /\r$/ ? "\r" : "")
+      }
+    }
+  ' "$gitignore" >"$temp"
+  rc=$?
+  [ "$rc" -ne 3 ] || { rm -f "$temp"; return 0; }
+  if [ "$rc" -ne 0 ] || ! cat "$temp" >"$gitignore"; then
+    rm -f "$temp"
+    echo "node.sh: could not add !.agent/scripts/ to $gitignore. Check that it is writable, then run this call again" >&2
+    return 1
+  fi
+  rm -f "$temp"
+  if still=$(git -C "$1" check-ignore -v --no-index .agent/scripts/status.sh 2>/dev/null) && case "$still" in *:!*) false ;; esac; then
+    echo "node.sh: added !.agent/scripts/ to .gitignore, but ${still%%$'\t'*} still ignores the scripts. Remove that line to share them, or leave it to keep them private"
+    return 0
+  fi
+  echo "node.sh: .gitignore now shares .agent/scripts/. Commit both, so a clone can load the node without node.sh update. A teammate's own edits to checks.sh or a .conf there are replaced when they pull, so agree on those files first"
 }
 
 usage() {
@@ -228,13 +267,6 @@ remove_migration_target() {
   mv "$rmt_new" "$rmt_purpose"
 }
 
-write_session_log_header() {
-  cat >"$1" <<'EOF'
-# Session log
-<!-- One entry per turn that changed files, newest last. Format: - [YYYY-MM-DD] (tool) <task, area, outcome — ≤25 words>. verify: pass|fail|n/a. The summary text never contains `verify:`; log.sh stamps the tag from --verify and rejects a summary that carries one. Append the model to the tool tag when the harness states one — (claude/sonnet). Never guess it. The verify tag records the observed check outcome. Name pre-existing failures in the summary without changing a failed check into a pass. No file lists, SHAs, test counts, reviewer verdicts, or narrative. Preferred writer: .agent/scripts/log.sh, which stamps the date and enforces the ceiling. With log.conf's LOG_INCLUDE_BRANCH=true it also stamps `branch: <name>.` before verify, read from git, and `log.sh --session <id>` stamps `session: <id>.` after it. -->
-EOF
-}
-
 memory_headers_stale() {
   mh_agent="$1"
   memory_index_header_stale "$mh_agent/memory.md" && return 0
@@ -243,13 +275,6 @@ memory_headers_stale() {
     grep -q '^<!-- One durable fact per file' "$mh_f" && return 0
   done
   return 1
-}
-
-write_memory_header() {
-  cat >"$1" <<'EOF'
-# Memory
-<!-- Index only, one line per fact file, newest last. Reorder by relevance only when grooming. Format: - [Title](memory/slug.md) — hook. No prose, no facts inline: a fact that lives only as a line here and not as its own file under memory/ is not recorded. Delete the line when its file is deleted. Preferred writer: .agent/scripts/memory.sh new (scaffolds the fact file and its index line together). This contract covers memory/ too, so fact files carry no header of their own. Each holds one durable fact under date, scope, and type frontmatter. Keep a fact only if work in this node changes when it is true: one carried in from another repo or a migration earns its place again or is dropped. Before writing, search purpose, rules, routed docs, source, and existing facts. If one already states it, update that source or its routing, write no fact, and say which source states it. A defect fixed in the harness or a tool creates no compensating fact. Two halves that would be superseded at different times are two files. Supersede in place with .agent/scripts/memory.sh supersede --slug <slug> --fact "…", which rewrites the fact, restamps the date, and keeps the filename. No dated narratives, no command output, no history. As small as the fact allows. Stable knowledge about how the system works goes to docs/ without a pointer fact; architecture.md already routes it. type: reference points outward at a URL, dashboard, ticket, or spec the node does not own: checked for reachability, not superseded like a fact. -->
-EOF
 }
 
 migrate_memory_headers() {
@@ -278,7 +303,7 @@ migrate_memory_headers() {
     tail -n +"$((mg_end + 1))" "$mg_memory" \
       | awk 'NR == 1 && /^# Memory[[:space:]]*$/ { next } { print }' \
       | sed -e '/./,$!d' >"$mg_body"
-    write_memory_header "$mg_memory"
+    da_memory_header >"$mg_memory"
     printf '\n' >>"$mg_memory"
     cat "$mg_body" >>"$mg_memory"
     rm -f "$mg_body"
@@ -346,7 +371,7 @@ migrate_session_log_header() {
   tail -n +"$((msl_end + 1))" "$msl_log" \
     | awk 'NR == 1 && /^# Session log[[:space:]]*$/ { next } { print }' \
     | sed -e '/./,$!d' >"$msl_body"
-  write_session_log_header "$msl_log"
+  da_log_header >"$msl_log"
   cat "$msl_body" >>"$msl_log"
   rm -f "$msl_body"
   migrate_log_note="session-log.md header refreshed"
@@ -730,9 +755,9 @@ init)
   mkdir -p "$agent/rules" "$agent/memory" "$agent/docs" "$agent/archive" "$agent/scripts" \
     || { echo "node.sh: could not create the node skeleton under $agent" >&2; exit 1; }
 
-  write_session_log_header "$agent/session-log.md"
+  da_log_header >"$agent/session-log.md"
 
-  write_memory_header "$agent/memory.md"
+  da_memory_header >"$agent/memory.md"
 
   cat >"$agent/rules/learned.md" <<'EOF'
 # Learned rules
@@ -786,6 +811,7 @@ EOF
         echo "!.agent/purpose.md"
         echo "!.agent/rules/"
         echo "!.agent/docs/"
+        echo "!.agent/scripts/"
       } >>"$gitignore"
     fi
     if [ "$indexes" = generated ]; then
@@ -982,6 +1008,7 @@ EOF
     fi
 
     install_node_scripts "$agent" || exit 1
+    share_node_scripts "$root" "$mode" || exit 1
     reconcile_hooks "$root" "$purpose" || exit 1
 
     if [ "$requested_indexes" = generated ]; then
@@ -1061,10 +1088,10 @@ EOF
       fi
       if grep -q '[^[:space:]]' "$body_tmp" 2>/dev/null; then
         sed -e '/./,$!d' "$body_tmp" >"$memdir/legacy.md"
-        write_memory_header "$memory"
+        da_memory_header >"$memory"
         split_note="memory.md body moved to memory/legacy.md (GROOM flag will prompt the fact split)"
       else
-        write_memory_header "$memory"
+        da_memory_header >"$memory"
         split_note="memory.md was empty/header-only — replaced with the index header, no legacy file"
       fi
       rm -f "$body_tmp"
@@ -1085,6 +1112,7 @@ EOF
   header_note="$migrate_note; $migrate_doc_note; $migrate_log_note"
 
   install_node_scripts "$agent" || exit 1
+  share_node_scripts "$root" "$mode" || exit 1
   reconcile_hooks "$root" "$purpose" || exit 1
 
   if [ "$indexes" = generated ]; then
@@ -1189,6 +1217,10 @@ describe)
   # The contract revision is read from the node's own status.sh, never from
   # this repository, so it describes the scripts the node actually runs.
   describe_contract=$(sed -n 's/^WORKER_CONTRACT=//p' "$agent/scripts/status.sh" 2>/dev/null | head -n 1)
+  if [ "$describe_contract" = 3 ]; then
+    WORKER_MAY_RUN=("status.sh" "links.sh" "comments.sh" "review.sh" "index.sh check" "memory.sh" "learn.sh lookup" "learn.sh new" "learn.sh revise" "learn.sh pending" "docs.sh route")
+    ORCHESTRATOR_ONLY+=("log.sh" "docs.sh new" "docs.sh rehook" "docs.sh sync" "docs.sh catalog" "docs.sh check" "learn.sh retire" "learn.sh resolve")
+  fi
   printf 'WORKER_CONTRACT=%s\n' "${describe_contract:-0}"
   if grep -qF -- '--load' "$agent/scripts/status.sh" 2>/dev/null; then
     home=$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)

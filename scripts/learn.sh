@@ -23,8 +23,9 @@ root defaults to . — the project root holding .agent/. A record lives at
 minted 12-character lowercase-hex identity. <version> is
 git hash-object --no-filters -- of that record file. --file - reads the
 candidate body from stdin. retire names, as a path under root, the check,
-script, doc, or surviving record that now enforces the rule. pending lists the migration's open
-semantic-review-pending and hook-missing items from
+script, doc, or surviving record that now enforces the rule. revise and
+retire keep the old text in <root>/.agent/archive/replaced/learned/.
+pending lists the migration's open semantic-review-pending and hook-missing items from
 <root>/.agent/migration-inventory.md; resolve closes one, --disposition
 one of migrated, "migrated (split into <id>[, <id>]...)",
 "migrated (merged into <id>)", or retired. Full documentation:
@@ -273,6 +274,15 @@ lrn_publish_replace() {
   return 1
 }
 
+lrn_keep_replaced() { # $1 node dir, $2 record about to be replaced or removed
+  lrn_kept=$(da_keep_replaced "$1" learned "$2") \
+    || refuse "could not keep the old text in the archive, and $2 is unchanged" "Check that .agent/archive/ is writable, then run this call again"
+}
+
+lrn_say_kept() {
+  echo "learn.sh: kept the old text at $lrn_kept. Delete that copy if the old text held a secret." >&2
+}
+
 lrn_indexes_mode() {
   im_purpose="$1/.agent/purpose.md"
   [ -f "$im_purpose" ] || { printf 'manual'; return; }
@@ -286,8 +296,9 @@ lrn_refresh_index() {
   [ "$(lrn_indexes_mode "$1")" = generated ] || return 0
   ri_idx="$1/.agent/scripts/index.sh"
   if [ -x "$ri_idx" ]; then
-    "$ri_idx" ensure --root "$1" >/dev/null 2>&1 \
+    ri_err=$("$ri_idx" ensure --root "$1" 2>&1 >/dev/null) \
       || echo "learn.sh: index refresh failed after the write — read $1/.agent/rules/ and $1/.agent/docs/ directly until it is fixed" >&2
+    printf '%s\n' "$ri_err" | grep 'kept a copy at' >&2
   else
     echo "learn.sh: no index.sh at $ri_idx to refresh the cache — read $1/.agent/rules/ and $1/.agent/docs/ directly" >&2
   fi
@@ -498,6 +509,7 @@ revise)
     refuse "$target does not exist, so there is nothing to revise" "Use learn.sh new for a new rule"
   fi
 
+  lrn_keep_replaced "$agent" "$target"
   if lrn_publish_replace "$candidate_tmp" "$target" "$expected" "$id"; then
     :
   else
@@ -507,6 +519,7 @@ revise)
   fi
   rv_version=$(git hash-object --no-filters -- "$target")
   lrn_refresh_index "$root"
+  lrn_say_kept
   printf 'revised\t%s\t%s\n' "$id" "$rv_version"
   exit 0
   ;;
@@ -567,6 +580,7 @@ retire)
     refuse "$target does not exist, so there is nothing to retire" "Check the id against .agent/rules/learned/"
   fi
 
+  lrn_keep_replaced "$agent" "$target"
   rt_publish_actual=$(lrn_current_version "$target")
   if [ "$expected" != "$rt_publish_actual" ]; then
     refuse "stale --expected for $id, whose current version is $rt_publish_actual" "Read the record again, then run this call with the current version as --expected" 3
@@ -574,6 +588,7 @@ retire)
 
   if rm -f "$target"; then
     lrn_refresh_index "$root"
+    lrn_say_kept
     printf 'retired\t%s\n' "$id"
     exit 0
   fi

@@ -19,6 +19,8 @@ Usage:
 - `root` defaults to `.` and the script reads and writes `<root>/.agent`.
 - `describe` writes nothing. It prints the node's manifest fields and the worker-load contract's commands as `KEY=value` lines, so an orchestrator reads what a node supports instead of comparing versions ([worker-contract.md](worker-contract.md#nodesh-describe)).
 
+For worker contract revision 3, `describe` names `docs.sh route` as a reader and reserves log and document writes for the orchestrator. Revision 2 nodes keep their original command lists.
+
 Header contracts in `operating-model.md` remain the format authority: this script writes files that carry their own header contracts, and produces nothing a header contract does not already describe.
 
 ## What init writes
@@ -38,7 +40,7 @@ A `.gitignore` at `$HOME` is commonly git's global `core.excludesFile`, so a `.a
 What a node shares through git and what it keeps private is set by tracking mode. Whether it keeps a generated index cache and a derived learned-rules file is set by `indexes`, independently. The two combine into six cases:
 
 - **`ignore-all`** (either `indexes` value): the gitignore holds one line, `.agent/`, so nothing under the node — `purpose.md`, `rules/` (including `rules/learned/` records and the `rules/learned.md` aggregate, once generated mode creates them), `docs/`, `memory.md`, `memory/`, `session-log.md`, `scripts/`, and `indexes/` if built — is ever shared through git. Each clone runs its own `init`.
-- **`track-shared`, `indexes: manual`**: the gitignore un-ignores `purpose.md`, `rules/`, and `docs/`. Everything else (`memory.md`, `memory/`, `session-log.md`, `scripts/`, `archive/`) stays private. No `indexes/` directory exists, since nothing in manual mode builds one.
+- **`track-shared`, `indexes: manual`**: the gitignore un-ignores `purpose.md`, `rules/`, `docs/`, and `scripts/`. Everything else (`memory.md`, `memory/`, `session-log.md`, `archive/`) stays private. No `indexes/` directory exists, since nothing in manual mode builds one.
 - **`track-shared`, `indexes: generated`**: the same sharing as above, plus two more ignored lines, `.agent/indexes/` and `.agent/rules/learned.md`. Because `rules/` is already shared, every ordinary rule record under it — each file under `rules/learned/` included — is shared. Only the cache directory and the derived aggregate are held back.
 - **`track-all`, `indexes: manual`**: no gitignore lines at all — every file under `.agent/`, `memory.md` and `memory/` included, is shared.
 - **`track-all`, `indexes: generated`**: the same as `track-all, manual`, minus the same two lines `.agent/indexes/` and `.agent/rules/learned.md`.
@@ -49,11 +51,13 @@ A node bootstrapped straight at `--indexes generated` has no `rules/learned/` di
 
 `docs/` is unaffected by `indexes`: every `.agent/docs/**/*.md` file is a canonical source `index.sh` renders into a routes page, cache or no cache, in every tracking mode. `rules/learned/` holds one record per learned rule once the migration below has run. `index.sh ensure` regenerates `rules/learned.md` from those records as a read-only compatibility view for `status.sh` — hand edits to that file are overwritten on the next `ensure` (`scripts/docs/index.md`). `memory.md` and `memory/` are never a canonical source in any combination: `index.sh` reads only `.agent/rules/` and `.agent/docs/`. A fact recorded in memory never reaches a generated page or routes line, whether or not memory itself happens to be shared through git in that node's tracking mode.
 
-## Installing the indexer into a fresh clone or worktree
+## A fresh clone
 
-`.agent/scripts/` is excluded from git under both `ignore-all` and `track-shared` (under `ignore-all` nothing at all under `.agent/` is tracked). A fresh clone or a `git worktree add` checkout of a `track-shared` node therefore carries the manifest and `rules/` but no scripts, `index.sh` included, even when that node's `indexes` is `generated`.
+A clone of a `track-shared` or `track-all` node carries its scripts and loads with no install step. Under `track-shared` it has no `memory.md` and no `session-log.md`, because those stay private. `status.sh` says so in one `CLONE:` line instead of reporting damage. `memory.sh new`, `log.sh`, and `checkpoint.sh` create each file with its header on first use. A generated-mode node with no learned rule yet also has no `rules/learned/` in a clone, and `learn.sh new` creates it. A `memory.md` that is missing while `memory/` holds facts is still a `REPAIR:` finding.
 
-Run `node.sh update <root>` from this source checkout. Version-current nodes also receive every managed runtime helper. Each helper is replaced atomically. Existing check drivers, configuration, rules, docs, memory, and logs remain project-owned.
+A `track-shared` node made before v6.4 ignores `.agent/scripts/`. `update` adds `!.agent/scripts/` to its `.gitignore`, directly below `.agent/*`. Commit the `.gitignore` and the scripts together. Git replaces a teammate's ignored copies when they pull that commit, including their own edits to `checks.sh` and the configuration files, and it gives no warning. Agree on those files before committing them. To keep the scripts private, add a `.agent/scripts/` line below the allowlist. `update` names a line that still ignores them.
+
+Under `ignore-all` nothing under `.agent/` is tracked, so a clone holds no node. To restore missing scripts in any node, run `node.sh update <root>` from this source checkout. Version-current nodes also receive every managed runtime helper. Each helper is replaced atomically. Existing check drivers, configuration, rules, docs, memory, and logs remain project-owned.
 
 A session that finds no `.agent/scripts/index.sh` to run, or that runs `index.sh ensure` and gets a failed build, reads `.agent/rules/` and `.agent/docs/` directly — the same canonical sources `ensure` itself names on stderr when a build fails (`scripts/docs/index.md`). A missing or failing indexer never blocks a session. It only means the generated cache is unavailable until `index.sh` exists and builds one.
 
@@ -75,7 +79,7 @@ Every node with untracked memory is backed up first. Version migration uses `.ag
 
 A matching `migration_target` makes the version-migration backup resumable. Any other backup collision aborts without touching the node.
 
-A node already on the current version can still be shape-stale: version-current is not shape-current, so shape migrations run regardless, using the shape-refresh backup path above. This branch also refreshes managed helpers and backfills a missing `indexes` line. A version-current node has nothing to migrate, so it is the only path a fresh clone or worktree of such a node ever reaches — the one that closes the gap left by `.agent/scripts/` being untracked.
+A node already on the current version can still be shape-stale: version-current is not shape-current, so shape migrations run regardless, using the shape-refresh backup path above. This branch also refreshes managed helpers and backfills a missing `indexes` line. A version-current node has nothing to migrate, so it is the only path a clone of such a node ever reaches.
 
 ### Generated mode's migration step
 
